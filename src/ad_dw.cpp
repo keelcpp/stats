@@ -124,18 +124,18 @@ f64 imhof_p_left(ArrayRef<f64> h) noexcept {
 
 } // namespace
 
-StatsStatus adtest(ArrayRef<f64> x, f64 alpha, AdTestResult& out, Allocator* alloc) {
-    if (!(alpha > 0.0) || !(alpha < 1.0)) return StatsStatus::kInvalidArgument;
+Result<AdTestResult> adtest(ArrayRef<f64> x, f64 alpha, Allocator* alloc) {
+    if (!(alpha > 0.0) || !(alpha < 1.0)) return Error{ErrorCode::InvalidArgument};
 
     Array<f64> v(alloc);
     v.reserve(x.size());
     for (usize i = 0; i < x.size(); ++i) {
         if (is_nan(x[i])) continue;
-        if (!is_finite(x[i])) return StatsStatus::kInvalidArgument;
+        if (!is_finite(x[i])) return Error{ErrorCode::InvalidArgument};
         v.push_back(x[i]);
     }
     const usize n = v.size();
-    if (n < 4) return StatsStatus::kInvalidArgument;
+    if (n < 4) return Error{ErrorCode::InvalidArgument};
 
     f64 m = 0.0;
     for (usize i = 0; i < n; ++i) m += v[i];
@@ -148,7 +148,7 @@ StatsStatus adtest(ArrayRef<f64> x, f64 alpha, AdTestResult& out, Allocator* all
     }
     s2 /= as<f64>(n - 1);
     const f64 sd = sqrt(s2);
-    if (!(sd > 0.0)) return StatsStatus::kSingularMatrix;
+    if (!(sd > 0.0)) return Error{ErrorCode::Singular};
 
     for (usize i = 0; i < n; ++i) v[i] = (v[i] - m) / sd;
     keel::sort(v);
@@ -167,24 +167,26 @@ StatsStatus adtest(ArrayRef<f64> x, f64 alpha, AdTestResult& out, Allocator* all
     const f64 a2star = a2 * (1.0 + 0.75 / nf + 2.25 / (nf * nf));
     const f64 p = ad_pvalue_estimated_params(a2star);
 
+    AdTestResult out{};
     out.h = (p < alpha) ? 1 : 0;
     out.p = p;
     out.adstat = a2star;
     out.cv = ad_critical_value(alpha);
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k, bool exact,
-                   DwTestResult& out, Allocator* alloc) {
-    if (n < 3 || mul_overflows(n, k) || mul_overflows(n, n) || r.size() != n ||
-        x_col_major.size() != n * k || k >= n) {
-        return StatsStatus::kInvalidArgument;
+Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocator* alloc) {
+    const usize n = r.size();
+    const usize k = x.cols();
+    if (n < 3 || k == 0 || x.rows() != n || k >= n || mul_overflows(n, n)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
-        if (!is_finite(r[i])) return StatsStatus::kInvalidArgument;
+        if (!is_finite(r[i])) return Error{ErrorCode::InvalidArgument};
     }
-    for (usize i = 0; i < n * k; ++i) {
-        if (!is_finite(x_col_major[i])) return StatsStatus::kInvalidArgument;
+    const ArrayRef<f64> x_flat = x.flat();
+    for (usize i = 0; i < x_flat.size(); ++i) {
+        if (!is_finite(x_flat[i])) return Error{ErrorCode::InvalidArgument};
     }
 
     f64 num = 0.0;
@@ -194,7 +196,7 @@ StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k,
         const f64 d = r[i] - r[i - 1];
         num += d * d;
     }
-    if (!(den > 0.0)) return StatsStatus::kInvalidArgument;
+    if (!(den > 0.0)) return Error{ErrorCode::InvalidArgument};
 
     const f64 dw = num / den;
     f64 p_left = 0.5;
@@ -204,18 +206,18 @@ StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k,
             for (usize b = 0; b < k; ++b) {
                 f64 sab = 0.0;
                 for (usize i = 0; i < n; ++i) {
-                    sab += x_col_major[a * n + i] * x_col_major[b * n + i];
+                    sab += x(i, a) * x(i, b);
                 }
                 xtx[a * k + b] = sab;
             }
         }
-        if (!invert_small_row(xtx, k, alloc)) return StatsStatus::kSingularMatrix;
+        if (!invert_small_row(xtx, k, alloc)) return Error{ErrorCode::Singular};
 
         Array<f64> P(n * k, 0.0, alloc);
         for (usize i = 0; i < n; ++i) {
             for (usize a = 0; a < k; ++a) {
                 f64 s = 0.0;
-                for (usize b = 0; b < k; ++b) s += x_col_major[b * n + i] * xtx[b * k + a];
+                for (usize b = 0; b < k; ++b) s += x(i, b) * xtx[b * k + a];
                 P[i * k + a] = s;
             }
         }
@@ -223,7 +225,7 @@ StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k,
         for (usize i = 0; i < n; ++i) {
             for (usize j = 0; j < n; ++j) {
                 f64 s = 0.0;
-                for (usize a = 0; a < k; ++a) s += P[i * k + a] * x_col_major[a * n + j];
+                for (usize a = 0; a < k; ++a) s += P[i * k + a] * x(j, a);
                 M[i * n + j] = (i == j ? 1.0 : 0.0) - s;
             }
         }
@@ -253,7 +255,8 @@ StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k,
         }
         Array<f64> V(n * n, 0.0, alloc);
         Array<f64> eig(n, 0.0, alloc);
-        linalg::eig_sym(S.data(), n, V.data(), eig.data(), alloc);
+        (void)linalg::eig_sym(MatRef<f64>(S.as_ref(), n, n), MutMatRef<f64>(V.as_mut_ref(), n, n),
+                              eig.as_mut_ref(), alloc);
         keel::sort(eig);
 
         Array<f64> h(alloc);
@@ -267,20 +270,20 @@ StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k,
             for (usize b = 0; b < k; ++b) {
                 f64 sab = 0.0;
                 for (usize i = 0; i < n; ++i) {
-                    sab += x_col_major[a * n + i] * x_col_major[b * n + i];
+                    sab += x(i, a) * x(i, b);
                 }
                 xtx[a * k + b] = sab;
             }
         }
-        if (!invert_small_row(xtx, k, alloc)) return StatsStatus::kSingularMatrix;
+        if (!invert_small_row(xtx, k, alloc)) return Error{ErrorCode::Singular};
 
         // Compute A*X and X'*A*X and X'*A^2*X in O(n*k^2) without forming n x n matrices.
         Array<f64> ax(n * k, 0.0, alloc);
         for (usize a = 0; a < k; ++a) {
             for (usize i = 0; i < n; ++i) {
-                f64 v = (i == 0 || i + 1 == n ? 1.0 : 2.0) * x_col_major[a * n + i];
-                if (i > 0) v -= x_col_major[a * n + (i - 1)];
-                if (i + 1 < n) v -= x_col_major[a * n + (i + 1)];
+                f64 v = (i == 0 || i + 1 == n ? 1.0 : 2.0) * x(i, a);
+                if (i > 0) v -= x(i - 1, a);
+                if (i + 1 < n) v -= x(i + 1, a);
                 ax[a * n + i] = v;
             }
         }
@@ -292,7 +295,7 @@ StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k,
                 f64 s1 = 0.0;
                 f64 s2 = 0.0;
                 for (usize i = 0; i < n; ++i) {
-                    s1 += x_col_major[a * n + i] * ax[b * n + i];
+                    s1 += x(i, a) * ax[b * n + i];
                     s2 += ax[a * n + i] * ax[b * n + i];
                 }
                 xax[a * k + b] = s1;
@@ -332,10 +335,11 @@ StatsStatus dwtest(ArrayRef<f64> r, ArrayRef<f64> x_col_major, usize n, usize k,
         }
     }
 
+    DwTestResult out{};
     out.dw = dw;
     out.p_left = p_left;
     out.p_both = min(1.0, 2.0 * min(p_left, 1.0 - p_left));
-    return StatsStatus::kOk;
+    return out;
 }
 
 } // namespace keel::stats

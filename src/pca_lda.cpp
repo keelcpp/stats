@@ -54,7 +54,8 @@ void proj_psd(ArrayRef<f64> M, usize n, MutArrayRef<f64> X, Allocator* alloc) {
     }
     Array<f64> V(n * n, 0.0, alloc);
     Array<f64> D(n, 0.0, alloc);
-    linalg::eig_sym(m_sym.data(), n, V.data(), D.data(), alloc);
+    (void)linalg::eig_sym(MatRef<f64>(m_sym.as_ref(), n, n), MutMatRef<f64>(V.as_mut_ref(), n, n),
+                          D.as_mut_ref(), alloc);
 
     Array<f64> vs(n * n, 0.0, alloc);
     for (usize j = 0; j < n; ++j) {
@@ -72,28 +73,31 @@ void proj_psd(ArrayRef<f64> M, usize n, MutArrayRef<f64> X, Allocator* alloc) {
 
 } // namespace
 
-StatsStatus pcacov(ArrayRef<f64> c_col_major, usize d, MutArrayRef<f64> out_coeff_col_major,
-                   MutArrayRef<f64> out_latent, MutArrayRef<f64> out_explained, Allocator* alloc) {
-    if (d == 0 || mul_overflows(d, d) || c_col_major.size() != d * d ||
-        out_coeff_col_major.size() != d * d || out_latent.size() != d) {
-        return StatsStatus::kInvalidArgument;
+Error pcacov(MatRef<f64> c, MutMatRef<f64> out_coeff, MutArrayRef<f64> out_latent,
+             MutArrayRef<f64> out_explained, Allocator* alloc) {
+    const usize d = c.rows();
+    if (d == 0 || c.cols() != d || out_coeff.rows() != d || out_coeff.cols() != d ||
+        out_latent.size() != d) {
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!out_explained.empty() && out_explained.size() != d) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
-    for (usize i = 0; i < d * d; ++i) {
-        if (!is_finite(c_col_major[i])) return StatsStatus::kInvalidArgument;
+    const ArrayRef<f64> c_flat = c.flat();
+    for (usize i = 0; i < c_flat.size(); ++i) {
+        if (!is_finite(c_flat[i])) return Error{ErrorCode::InvalidArgument};
     }
 
     Array<f64> sym(d * d, 0.0, alloc);
     for (usize j = 0; j < d; ++j) {
         for (usize i = 0; i < d; ++i) {
-            sym[i + j * d] = 0.5 * (c_col_major[i + j * d] + c_col_major[j + i * d]);
+            sym[i + j * d] = 0.5 * (c(i, j) + c(j, i));
         }
     }
     Array<f64> V(d * d, 0.0, alloc);
     Array<f64> evals(d, 0.0, alloc);
-    linalg::eig_sym(sym.data(), d, V.data(), evals.data(), alloc);
+    (void)linalg::eig_sym(MatRef<f64>(sym.as_ref(), d, d), MutMatRef<f64>(V.as_mut_ref(), d, d),
+                          evals.as_mut_ref(), alloc);
 
     Array<usize> order(d, usize{0}, alloc);
     for (usize i = 0; i < d; ++i) order[i] = i;
@@ -116,7 +120,7 @@ StatsStatus pcacov(ArrayRef<f64> c_col_major, usize d, MutArrayRef<f64> out_coef
             }
         }
         for (usize r = 0; r < d; ++r) {
-            out_coeff_col_major[r + col * d] = sign * V[r + src * d];
+            out_coeff(r, col) = sign * V[r + src * d];
         }
     }
     if (!out_explained.empty()) {
@@ -126,39 +130,40 @@ StatsStatus pcacov(ArrayRef<f64> c_col_major, usize d, MutArrayRef<f64> out_coef
             for (usize i = 0; i < d; ++i) out_explained[i] = 0.0;
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus pca(ArrayRef<f64> x_col_major, usize n, usize d, MutArrayRef<f64> out_coeff_col_major,
-                MutArrayRef<f64> out_score_col_major, MutArrayRef<f64> out_latent,
-                MutArrayRef<f64> out_tsq, MutArrayRef<f64> out_explained, MutArrayRef<f64> out_mu,
-                Allocator* alloc) {
-    if (n < 2 || d == 0 || mul_overflows(n, d) || mul_overflows(d, d) ||
-        x_col_major.size() != n * d || out_coeff_col_major.size() != d * d ||
+Error pca(MatRef<f64> x, MutMatRef<f64> out_coeff, MutMatRef<f64> out_score,
+          MutArrayRef<f64> out_latent, MutArrayRef<f64> out_tsq, MutArrayRef<f64> out_explained,
+          MutArrayRef<f64> out_mu, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize d = x.cols();
+    if (n < 2 || d == 0 || mul_overflows(d, d) || out_coeff.rows() != d || out_coeff.cols() != d ||
         out_latent.size() != d) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (!out_score_col_major.empty() && out_score_col_major.size() != n * d) {
-        return StatsStatus::kInvalidArgument;
+    if (!out_score.empty() && (out_score.rows() != n || out_score.cols() != d)) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (!out_tsq.empty() && out_tsq.size() != n) return StatsStatus::kInvalidArgument;
-    if (!out_explained.empty() && out_explained.size() != d) return StatsStatus::kInvalidArgument;
-    if (!out_mu.empty() && out_mu.size() != d) return StatsStatus::kInvalidArgument;
-    for (usize i = 0; i < n * d; ++i) {
-        if (!is_finite(x_col_major[i])) return StatsStatus::kInvalidArgument;
+    if (!out_tsq.empty() && out_tsq.size() != n) return Error{ErrorCode::InvalidArgument};
+    if (!out_explained.empty() && out_explained.size() != d) return Error{ErrorCode::InvalidArgument};
+    if (!out_mu.empty() && out_mu.size() != d) return Error{ErrorCode::InvalidArgument};
+    const ArrayRef<f64> x_flat = x.flat();
+    for (usize i = 0; i < x_flat.size(); ++i) {
+        if (!is_finite(x_flat[i])) return Error{ErrorCode::InvalidArgument};
     }
 
     Array<f64> mu(d, 0.0, alloc);
     for (usize c = 0; c < d; ++c) {
         f64 s = 0.0;
-        for (usize r = 0; r < n; ++r) s += x_col_major[r + c * n];
+        for (usize r = 0; r < n; ++r) s += x(r, c);
         mu[c] = s / as<f64>(n);
         if (!out_mu.empty()) out_mu[c] = mu[c];
     }
 
     Array<f64> xc(n * d, 0.0, alloc);
     for (usize c = 0; c < d; ++c) {
-        for (usize r = 0; r < n; ++r) xc[r + c * n] = x_col_major[r + c * n] - mu[c];
+        for (usize r = 0; r < n; ++r) xc[r + c * n] = x(r, c) - mu[c];
     }
 
     Array<f64> cov(d * d, 0.0, alloc);
@@ -173,9 +178,8 @@ StatsStatus pca(ArrayRef<f64> x_col_major, usize n, usize d, MutArrayRef<f64> ou
         }
     }
 
-    const StatsStatus st =
-        pcacov(cov.as_ref(), d, out_coeff_col_major, out_latent, out_explained, alloc);
-    if (st != StatsStatus::kOk) return st;
+    const Error err = pcacov(MatRef<f64>(cov.as_ref(), d, d), out_coeff, out_latent, out_explained, alloc);
+    if (err.is_err()) return err;
 
     // Sample covariance is PSD; clamp tiny numerical negative eigenvalues to 0.
     f64 total = 0.0;
@@ -191,19 +195,19 @@ StatsStatus pca(ArrayRef<f64> x_col_major, usize n, usize d, MutArrayRef<f64> ou
         }
     }
 
-    const bool need_score = !out_score_col_major.empty() || !out_tsq.empty();
+    const bool need_score = !out_score.empty() || !out_tsq.empty();
     if (need_score) {
         Array<f64> score_tmp(alloc);
-        MutArrayRef<f64> score = out_score_col_major;
+        MutMatRef<f64> score = out_score;
         if (score.empty()) {
             score_tmp.resize(n * d, 0.0);
-            score = score_tmp.as_mut_ref();
+            score = MutMatRef<f64>(score_tmp.as_mut_ref(), n, d);
         }
         for (usize k = 0; k < d; ++k) {
             for (usize r = 0; r < n; ++r) {
                 f64 s = 0.0;
-                for (usize j = 0; j < d; ++j) s += xc[r + j * n] * out_coeff_col_major[j + k * d];
-                score[r + k * n] = s;
+                for (usize j = 0; j < d; ++j) s += xc[r + j * n] * out_coeff(j, k);
+                score(r, k) = s;
             }
         }
         if (!out_tsq.empty()) {
@@ -213,7 +217,7 @@ StatsStatus pca(ArrayRef<f64> x_col_major, usize n, usize d, MutArrayRef<f64> ou
                 f64 s = 0.0;
                 for (usize k = 0; k < d; ++k) {
                     if (out_latent[k] > lat_tol) {
-                        const f64 sc = score[r + k * n];
+                        const f64 sc = score(r, k);
                         s += (sc * sc) / out_latent[k];
                     }
                 }
@@ -221,24 +225,26 @@ StatsStatus pca(ArrayRef<f64> x_col_major, usize n, usize d, MutArrayRef<f64> ou
             }
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus pcares(ArrayRef<f64> x_col_major, usize n, usize d, usize ndim,
-                   MutArrayRef<f64> out_res_col_major, MutArrayRef<f64> out_recon_col_major,
-                   Allocator* alloc) {
-    if (n < 2 || d == 0 || ndim > d || mul_overflows(n, d) || x_col_major.size() != n * d ||
-        out_res_col_major.size() != n * d || out_recon_col_major.size() != n * d) {
-        return StatsStatus::kInvalidArgument;
+Error pcares(MatRef<f64> x, usize ndim, MutMatRef<f64> out_res, MutMatRef<f64> out_recon,
+             Allocator* alloc) {
+    const usize n = x.rows();
+    const usize d = x.cols();
+    if (n < 2 || d == 0 || ndim > d || out_res.rows() != n || out_res.cols() != d ||
+        out_recon.rows() != n || out_recon.cols() != d) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     Array<f64> coeff(d * d, 0.0, alloc);
     Array<f64> score(n * d, 0.0, alloc);
     Array<f64> latent(d, 0.0, alloc);
     Array<f64> mu(d, 0.0, alloc);
-    const StatsStatus st = pca(x_col_major, n, d, coeff.as_mut_ref(), score.as_mut_ref(),
-                               latent.as_mut_ref(), {}, {}, mu.as_mut_ref(), alloc);
-    if (st != StatsStatus::kOk) return st;
+    const Error err = pca(x, MutMatRef<f64>(coeff.as_mut_ref(), d, d),
+                          MutMatRef<f64>(score.as_mut_ref(), n, d), latent.as_mut_ref(), {}, {},
+                          mu.as_mut_ref(), alloc);
+    if (err.is_err()) return err;
 
     for (usize j = 0; j < d; ++j) {
         for (usize i = 0; i < n; ++i) {
@@ -246,33 +252,34 @@ StatsStatus pcares(ArrayRef<f64> x_col_major, usize n, usize d, usize ndim,
             for (usize k = 0; k < ndim; ++k) {
                 r += score[i + k * n] * coeff[j + k * d];
             }
-            out_recon_col_major[i + j * n] = r;
-            out_res_col_major[i + j * n] = x_col_major[i + j * n] - r;
+            out_recon(i, j) = r;
+            out_res(i, j) = x(i, j) - r;
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
-                         ArrayRef<f64> training_col_major, usize n_tr, usize d,
-                         ArrayRef<f64> group_labels, DiscrimType type, LdaResult& out,
-                         Allocator* alloc) {
-    if (n_tr == 0 || d == 0 || mul_overflows(n_tr, d) || mul_overflows(n_samp, d) ||
-        mul_overflows(d, d) || training_col_major.size() != n_tr * d ||
-        sample_col_major.size() != n_samp * d || group_labels.size() != n_tr) {
-        return StatsStatus::kInvalidArgument;
+Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
+                               ArrayRef<f64> group_labels, DiscrimType type, Allocator* alloc) {
+    const usize n_tr = training.rows();
+    const usize d = training.cols();
+    const usize n_samp = sample.empty() ? 0u : sample.rows();
+    if (n_tr == 0 || d == 0 || mul_overflows(d, d) || (!sample.empty() && sample.cols() != d) ||
+        group_labels.size() != n_tr) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n_tr; ++i) {
-        if (!is_finite(group_labels[i])) return StatsStatus::kInvalidArgument;
+        if (!is_finite(group_labels[i])) return Error{ErrorCode::InvalidArgument};
     }
-    for (usize i = 0; i < n_tr * d; ++i) {
-        if (!is_finite(training_col_major[i])) return StatsStatus::kInvalidArgument;
+    const ArrayRef<f64> tr_flat = training.flat();
+    for (usize i = 0; i < tr_flat.size(); ++i) {
+        if (!is_finite(tr_flat[i])) return Error{ErrorCode::InvalidArgument};
     }
 
     const bool quadratic =
-        (type == DiscrimType::kQuadratic || type == DiscrimType::kDiagQuadratic);
+        (type == DiscrimType::Quadratic || type == DiscrimType::DiagQuadratic);
     const bool diagonal =
-        (type == DiscrimType::kDiagLinear || type == DiscrimType::kDiagQuadratic);
+        (type == DiscrimType::DiagLinear || type == DiscrimType::DiagQuadratic);
 
     Array<f64> uniq(n_tr, 0.0, alloc);
     for (usize i = 0; i < n_tr; ++i) uniq[i] = group_labels[i];
@@ -295,7 +302,7 @@ StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
     for (usize i = 0; i < n_tr; ++i) {
         const usize k = find_class(group_labels[i]);
         ++n_k[k];
-        for (usize j = 0; j < d; ++j) mu[j + k * d] += training_col_major[i + j * n_tr];
+        for (usize j = 0; j < d; ++j) mu[j + k * d] += training(i, j);
     }
     for (usize k = 0; k < K; ++k) {
         for (usize j = 0; j < d; ++j) mu[j + k * d] /= as<f64>(n_k[k]);
@@ -311,7 +318,7 @@ StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
     for (usize i = 0; i < n_tr; ++i) {
         const usize k = find_class(group_labels[i]);
         for (usize j = 0; j < d; ++j) {
-            diff[j] = training_col_major[i + j * n_tr] - mu[j + k * d];
+            diff[j] = training(i, j) - mu[j + k * d];
         }
         f64* S = sig_block(k);
         for (usize a = 0; a < d; ++a) {
@@ -344,7 +351,7 @@ StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
     Array<f64> sum_log_diag(blocks, 0.0, alloc);
     for (usize k = 0; k < blocks; ++k) {
         f64* L = l_blocks.data() + k * d * d;
-        if (!cholesky_col(sig_block(k), L, d)) return StatsStatus::kSingularMatrix;
+        if (!cholesky_col(sig_block(k), L, d)) return Error{ErrorCode::Singular};
         f64 s = 0.0;
         for (usize i = 0; i < d; ++i) s += log(L[i + i * d]);
         sum_log_diag[k] = s;
@@ -353,6 +360,7 @@ StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
     Array<f64> log_prior(K, 0.0, alloc);
     for (usize k = 0; k < K; ++k) log_prior[k] = log(as<f64>(n_k[k]) / as<f64>(n_tr));
 
+    LdaResult out(alloc);
     out.num_classes = K;
     out.pred.resize(n_samp);
     out.posterior.resize(n_samp * K);
@@ -362,7 +370,7 @@ StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
     Array<f64> z(d, 0.0, alloc);
     Array<f64> x(d, 0.0, alloc);
     for (usize r = 0; r < n_samp; ++r) {
-        for (usize j = 0; j < d; ++j) x[j] = sample_col_major[r + j * n_samp];
+        for (usize j = 0; j < d; ++j) x[j] = sample(r, j);
         f64 max_lp = -Limits<f64>::infinity();
         usize k_best = 0;
         for (usize k = 0; k < K; ++k) {
@@ -389,7 +397,7 @@ StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
 
     f64 mis = 0.0;
     for (usize i = 0; i < n_tr; ++i) {
-        for (usize j = 0; j < d; ++j) x[j] = training_col_major[i + j * n_tr];
+        for (usize j = 0; j < d; ++j) x[j] = training(i, j);
         f64 max_lp = -Limits<f64>::infinity();
         usize k_best = 0;
         for (usize k = 0; k < K; ++k) {
@@ -409,31 +417,34 @@ StatsStatus lda_classify(ArrayRef<f64> sample_col_major, usize n_samp,
         if (uniq[k_best] != group_labels[i]) mis += 1.0;
     }
     out.train_error = mis / as<f64>(n_tr);
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus nearcorr(ArrayRef<f64> a_col_major, usize n, ArrayRef<f64> w_scale_col_major, f64 tol,
-                     i64 max_iter, MutArrayRef<f64> out_col_major, Allocator* alloc) {
-    if (n == 0 || mul_overflows(n, n) || a_col_major.size() != n * n ||
-        out_col_major.size() != n * n || !(tol > 0.0) || max_iter < 0) {
-        return StatsStatus::kInvalidArgument;
+Error nearcorr(MatRef<f64> a, MatRef<f64> w_scale, f64 tol, i64 max_iter, MutMatRef<f64> out,
+               Allocator* alloc) {
+    const usize n = a.rows();
+    if (n == 0 || a.cols() != n || out.rows() != n || out.cols() != n || !(tol > 0.0) ||
+        max_iter < 0) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const usize nn = n * n;
+    const ArrayRef<f64> a_flat = a.flat();
     for (usize k = 0; k < nn; ++k) {
-        if (!is_finite(a_col_major[k])) return StatsStatus::kInvalidArgument;
+        if (!is_finite(a_flat[k])) return Error{ErrorCode::InvalidArgument};
     }
-    const bool has_weights = !w_scale_col_major.empty();
+    const bool has_weights = !w_scale.empty();
+    const ArrayRef<f64> w_flat = w_scale.flat();
     if (has_weights) {
-        if (w_scale_col_major.size() != nn) return StatsStatus::kInvalidArgument;
+        if (w_scale.rows() != n || w_scale.cols() != n) return Error{ErrorCode::InvalidArgument};
         for (usize k = 0; k < nn; ++k) {
-            if (!(w_scale_col_major[k] > 0.0) || !is_finite(w_scale_col_major[k])) {
-                return StatsStatus::kInvalidArgument;
+            if (!(w_flat[k] > 0.0) || !is_finite(w_flat[k])) {
+                return Error{ErrorCode::InvalidArgument};
             }
         }
     }
     if (n == 1) {
-        out_col_major[0] = 1.0;
-        return StatsStatus::kOk;
+        out(0, 0) = 1.0;
+        return Error::ok();
     }
 
     Array<f64> y_old(nn, 0.0, alloc);
@@ -449,17 +460,17 @@ StatsStatus nearcorr(ArrayRef<f64> a_col_major, usize n, ArrayRef<f64> w_scale_c
     Array<f64> d3(nn, 0.0, alloc);
 
     for (usize k = 0; k < nn; ++k) {
-        y_old[k] = a_col_major[k];
-        x_old[k] = a_col_major[k];
-        Y[k] = a_col_major[k];
+        y_old[k] = a_flat[k];
+        x_old[k] = a_flat[k];
+        Y[k] = a_flat[k];
     }
 
     for (i64 it = 0; it <= max_iter; ++it) {
         for (usize k = 0; k < nn; ++k) R[k] = y_old[k] - dS[k];
         if (has_weights) {
-            for (usize k = 0; k < nn; ++k) rw[k] = R[k] * w_scale_col_major[k];
+            for (usize k = 0; k < nn; ++k) rw[k] = R[k] * w_flat[k];
             proj_psd(rw.as_ref(), n, xw.as_mut_ref(), alloc);
-            for (usize k = 0; k < nn; ++k) X[k] = xw[k] / w_scale_col_major[k];
+            for (usize k = 0; k < nn; ++k) X[k] = xw[k] / w_flat[k];
         } else {
             proj_psd(R.as_ref(), n, X.as_mut_ref(), alloc);
         }
@@ -489,17 +500,17 @@ StatsStatus nearcorr(ArrayRef<f64> a_col_major, usize n, ArrayRef<f64> w_scale_c
     for (usize j = 0; j < n; ++j) {
         for (usize i = 0; i < n; ++i) {
             if (i == j) {
-                out_col_major[i + j * n] = 1.0;
+                out(i, j) = 1.0;
             } else {
                 const f64 denom = sqrt(dd[i] * dd[j]);
-                out_col_major[i + j * n] =
+                out(i, j) =
                     (denom > 0.0) ? clamp(0.5 * (x_old[i + j * n] + x_old[j + i * n]) / denom,
                                           -1.0, 1.0)
                                   : 0.0;
             }
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::stats

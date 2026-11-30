@@ -9,10 +9,6 @@ namespace keel::stats {
 
 namespace {
 
-inline bool mul_overflows(usize a, usize b) noexcept {
-    return a != 0u && b > Limits<usize>::kMax / a;
-}
-
 inline f64 soft_threshold(f64 z, f64 g) noexcept {
     if (z > g) return z - g;
     if (z < -g) return z + g;
@@ -73,14 +69,14 @@ bool coord_descent_sweep(ArrayRef<f64> xs, usize n, usize p, MutArrayRef<f64> r,
 
 inline f64 inv_link(f64 e, GlmFamily fam) noexcept {
     switch (fam) {
-        case GlmFamily::kNormal:
+        case GlmFamily::Normal:
             return e;
-        case GlmFamily::kBinomial: {
+        case GlmFamily::Binomial: {
             if (e > 0.0) return 1.0 / (1.0 + keel::exp(-e));
             const f64 ex = keel::exp(e);
             return ex / (1.0 + ex);
         }
-        case GlmFamily::kPoisson:
+        case GlmFamily::Poisson:
             return keel::exp(clamp(e, -500.0, 500.0));
     }
     return e;
@@ -88,13 +84,13 @@ inline f64 inv_link(f64 e, GlmFamily fam) noexcept {
 
 inline f64 d_eta(f64 mu, GlmFamily fam) noexcept {
     switch (fam) {
-        case GlmFamily::kNormal:
+        case GlmFamily::Normal:
             return 1.0;
-        case GlmFamily::kBinomial: {
+        case GlmFamily::Binomial: {
             const f64 m = keel::min(keel::max(mu, 1e-12), 1.0 - 1e-12);
             return 1.0 / (m * (1.0 - m));
         }
-        case GlmFamily::kPoisson:
+        case GlmFamily::Poisson:
             return 1.0 / keel::max(mu, 1e-12);
     }
     return 1.0;
@@ -102,13 +98,13 @@ inline f64 d_eta(f64 mu, GlmFamily fam) noexcept {
 
 inline f64 var_glm(f64 mu, GlmFamily fam) noexcept {
     switch (fam) {
-        case GlmFamily::kNormal:
+        case GlmFamily::Normal:
             return 1.0;
-        case GlmFamily::kBinomial: {
+        case GlmFamily::Binomial: {
             const f64 m = keel::min(keel::max(mu, 1e-12), 1.0 - 1e-12);
             return m * (1.0 - m);
         }
-        case GlmFamily::kPoisson:
+        case GlmFamily::Poisson:
             return keel::max(mu, 1e-12);
     }
     return 1.0;
@@ -116,11 +112,11 @@ inline f64 var_glm(f64 mu, GlmFamily fam) noexcept {
 
 inline f64 init_mu(f64 yi, GlmFamily fam) noexcept {
     switch (fam) {
-        case GlmFamily::kNormal:
+        case GlmFamily::Normal:
             return yi;
-        case GlmFamily::kBinomial:
+        case GlmFamily::Binomial:
             return 0.5 * (clamp(yi, 0.0, 1.0) + 0.5);
-        case GlmFamily::kPoisson:
+        case GlmFamily::Poisson:
             return keel::max(yi + 0.1, 0.1);
     }
     return yi;
@@ -128,22 +124,21 @@ inline f64 init_mu(f64 yi, GlmFamily fam) noexcept {
 
 } // namespace
 
-StatsStatus lasso(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64> y,
-                  ArrayRef<f64> lambdas, f64 alpha, MutArrayRef<f64> out_b_col_major,
-                  MutArrayRef<f64> out_intercept, Allocator* alloc) {
+Error lasso(MatRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> lambdas, f64 alpha, MutMatRef<f64> out_b,
+            MutArrayRef<f64> out_intercept, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize p = x.cols();
     const usize nl = lambdas.size();
-    if (!(alpha >= 0.0 && alpha <= 1.0) || n == 0u || nl == 0u || mul_overflows(n, p) ||
-        mul_overflows(p, nl) || x_col_major.size() < n * p || y.size() != n ||
-        out_b_col_major.size() < p * nl || out_intercept.size() < nl) {
-        return StatsStatus::kInvalidArgument;
+    if (!(alpha >= 0.0 && alpha <= 1.0) || n == 0u || p == 0u || nl == 0u || y.size() != n ||
+        out_b.rows() != p || out_b.cols() != nl || out_intercept.size() < nl) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < nl; ++i) {
-        if (!(lambdas[i] >= 0.0) || !is_finite(lambdas[i])) return StatsStatus::kInvalidArgument;
+        if (!(lambdas[i] >= 0.0) || !is_finite(lambdas[i])) return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
-    Array<f64> xs(n * p, 0.0, scratch.allocator());
-    for (usize i = 0; i < n * p; ++i) xs[i] = x_col_major[i];
+    Array<f64> xs = Array<f64>::from(x.flat(), scratch.allocator());
     Array<f64> mu_x(p, 0.0, scratch.allocator());
     Array<f64> sd_x(p, 1.0, scratch.allocator());
     standardise_cols(xs.as_mut_ref(), n, p, mu_x.as_mut_ref(), sd_x.as_mut_ref());
@@ -184,30 +179,29 @@ StatsStatus lasso(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64> y,
         f64 interc = y_mean;
         for (usize j = 0; j < p; ++j) {
             const f64 b_orig = beta[j] / sd_x[j];
-            out_b_col_major[k * p + j] = b_orig;
+            out_b(j, k) = b_orig;
             interc -= b_orig * mu_x[j];
         }
         out_intercept[k] = interc;
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus lassoglm(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64> y, GlmFamily family,
-                     ArrayRef<f64> lambdas, f64 alpha, MutArrayRef<f64> out_b_col_major,
-                     MutArrayRef<f64> out_intercept, Allocator* alloc) {
+Error lassoglm(MatRef<f64> x, ArrayRef<f64> y, GlmFamily family, ArrayRef<f64> lambdas, f64 alpha,
+               MutMatRef<f64> out_b, MutArrayRef<f64> out_intercept, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize p = x.cols();
     const usize nl = lambdas.size();
-    if (!(alpha >= 0.0 && alpha <= 1.0) || n == 0u || nl == 0u || mul_overflows(n, p) ||
-        mul_overflows(p, nl) || x_col_major.size() < n * p || y.size() != n ||
-        out_b_col_major.size() < p * nl || out_intercept.size() < nl) {
-        return StatsStatus::kInvalidArgument;
+    if (!(alpha >= 0.0 && alpha <= 1.0) || n == 0u || p == 0u || nl == 0u || y.size() != n ||
+        out_b.rows() != p || out_b.cols() != nl || out_intercept.size() < nl) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < nl; ++i) {
-        if (!(lambdas[i] >= 0.0) || !is_finite(lambdas[i])) return StatsStatus::kInvalidArgument;
+        if (!(lambdas[i] >= 0.0) || !is_finite(lambdas[i])) return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
-    Array<f64> xs(n * p, 0.0, scratch.allocator());
-    for (usize i = 0; i < n * p; ++i) xs[i] = x_col_major[i];
+    Array<f64> xs = Array<f64>::from(x.flat(), scratch.allocator());
     Array<f64> mu_x(p, 0.0, scratch.allocator());
     Array<f64> sd_x(p, 1.0, scratch.allocator());
     standardise_cols(xs.as_mut_ref(), n, p, mu_x.as_mut_ref(), sd_x.as_mut_ref());
@@ -222,15 +216,15 @@ StatsStatus lassoglm(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64> 
     for (usize i = 0; i < n; ++i) {
         mu[i] = init_mu(y[i], family);
         switch (family) {
-            case GlmFamily::kNormal:
+            case GlmFamily::Normal:
                 eta[i] = mu[i];
                 break;
-            case GlmFamily::kBinomial: {
+            case GlmFamily::Binomial: {
                 const f64 m = keel::min(keel::max(mu[i], 1e-12), 1.0 - 1e-12);
                 eta[i] = keel::log(m / (1.0 - m));
                 break;
             }
-            case GlmFamily::kPoisson:
+            case GlmFamily::Poisson:
                 eta[i] = keel::log(keel::max(mu[i], 1e-12));
                 break;
         }
@@ -311,12 +305,12 @@ StatsStatus lassoglm(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64> 
         f64 interc = b0;
         for (usize j = 0; j < p; ++j) {
             const f64 b_orig = beta[j] / sd_x[j];
-            out_b_col_major[k * p + j] = b_orig;
+            out_b(j, k) = b_orig;
             interc -= b_orig * mu_x[j];
         }
         out_intercept[k] = interc;
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::stats

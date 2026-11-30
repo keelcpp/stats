@@ -43,38 +43,98 @@ inline f64 z_norm_crit(f64 alpha) noexcept {
     return -norm_inv(0.5 * alpha, 0.0, 1.0);
 }
 
+f64 explike_impl(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
+                 f64* avar_out) noexcept {
+    const f64 nanv = qnan();
+    const usize n = x.size();
+    if (n == 0) {
+        if (avar_out) {
+            *avar_out = nanv;
+        }
+        return 0.0;
+    }
+    if (!(mu > 0.0)) {
+        if (avar_out) {
+            *avar_out = nanv;
+        }
+        return nanv;
+    }
+    const bool use_c = !cens.empty();
+    const bool use_f = !freq.empty();
+    if ((use_c && cens.size() != n) || (use_f && freq.size() != n)) {
+        if (avar_out) {
+            *avar_out = nanv;
+        }
+        return nanv;
+    }
+    const f64 inv_mu = 1.0 / mu;
+    const f64 inv_mu2 = inv_mu * inv_mu;
+    const f64 inv_mu3 = inv_mu2 * inv_mu;
+    const f64 log_mu = log(mu);
+
+    f64 nl = 0.0;
+    f64 info = 0.0;
+    bool any = false;
+    for (usize i = 0; i < n; ++i) {
+        const f64 w = use_f ? freq[i] : 1.0;
+        if (w == 0.0) {
+            continue;
+        }
+        const f64 xi = x[i];
+        if (!(xi >= 0.0)) {
+            if (avar_out) {
+                *avar_out = nanv;
+            }
+            return nanv;
+        }
+        any = true;
+        const bool is_cens = use_c && (cens[i] != 0.0);
+        if (is_cens) {
+            nl += w * (xi * inv_mu);
+            info += w * (2.0 * xi * inv_mu3);
+        } else {
+            nl += w * (log_mu + xi * inv_mu);
+            info += w * (-inv_mu2 + 2.0 * xi * inv_mu3);
+        }
+    }
+    if (avar_out) {
+        *avar_out = (!any || info == 0.0 || !is_finite(info)) ? nanv : (1.0 / info);
+    }
+    return any ? nl : 0.0;
+}
+
 } // namespace
 
 // ============================================================================
 // Distribution MLE Fitters
 // ============================================================================
 
-StatsStatus normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq, f64 alpha,
-                    Fit2Result& out) noexcept {
+Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq,
+                           f64 alpha) noexcept {
     const f64 nanv = qnan();
-    out = {nanv, nanv, nanv, nanv, nanv, nanv};
+    Fit2Result out{nanv, nanv, nanv, nanv, nanv, nanv};
     const usize n = x.size();
     if (n == 0 || !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!cens.empty() && cens.size() != n) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!freq.empty() && freq.size() != n) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
         if (!is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         if (!freq.empty() && (!(freq[i] >= 0.0) || !is_finite(freq[i]))) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
     }
     if (n == 1) {
         out.p1 = x[0];
         out.p2 = 0.0;
-        return StatsStatus::kOk;
+        return out;
     }
     const bool has_c = !cens.empty();
     const bool has_f = !freq.empty();
@@ -89,7 +149,7 @@ StatsStatus normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq, f64 
         }
     }
     if (sumf < 2.0 || nuncens < 1) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
 
     bool any_cens = false;
@@ -127,7 +187,7 @@ StatsStatus normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq, f64 
         out.ci1_hi = mu + t * sem;
         out.ci2_lo = sqrt(dof * sd * sd / chi_u);
         out.ci2_hi = sqrt(dof * sd * sd / chi_l);
-        return StatsStatus::kOk;
+        return out;
     }
 
     // Censored MLE via EM on truncated-normal moments.
@@ -220,22 +280,20 @@ StatsStatus normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq, f64 
     out.ci1_hi = mu + z * se_mu;
     out.ci2_lo = sd * exp(-z * se_logs);
     out.ci2_hi = sd * exp(z * se_logs);
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus expfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
-                   Fit1Result& out) noexcept {
-    const f64 nanv = qnan();
-    out = {nanv, nanv, nanv};
+Result<Fit1Result> expfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
+                          f64 alpha) noexcept {
     const usize n = x.size();
     if (n == 0 || !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!cens.empty() && cens.size() != n) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!freq.empty() && freq.size() != n) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const bool has_c = !cens.empty();
     const bool has_f = !freq.empty();
@@ -243,65 +301,58 @@ StatsStatus expfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
     f64 events_d = 0.0;
     for (usize i = 0; i < n; ++i) {
         if (!(x[i] >= 0.0) || !is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         const f64 fi = has_f ? freq[i] : 1.0;
         if (!(fi >= 0.0) || !is_finite(fi)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         const f64 ci = (has_c && cens[i] != 0.0) ? 1.0 : 0.0;
         total_t += fi * x[i];
         events_d += fi * (1.0 - ci);
     }
     if (!(events_d > 0.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 mu = total_t / events_d;
     const f64 dof = 2.0 * events_d;
     const f64 chi_u = chi2_inv(1.0 - 0.5 * alpha, dof);
     const f64 chi_l = chi2_inv(0.5 * alpha, dof);
-    out.p1 = mu;
-    out.ci_lo = 2.0 * total_t / chi_u;
-    out.ci_hi = 2.0 * total_t / chi_l;
-    return StatsStatus::kOk;
+    return Fit1Result{mu, 2.0 * total_t / chi_u, 2.0 * total_t / chi_l};
 }
 
-StatsStatus poissfit(ArrayRef<f64> x, f64 alpha, Fit1Result& out) noexcept {
-    const f64 nanv = qnan();
-    out = {nanv, nanv, nanv};
+Result<Fit1Result> poissfit(ArrayRef<f64> x, f64 alpha) noexcept {
     const usize n = x.size();
     if (n == 0 || !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     f64 s = 0.0;
     for (usize i = 0; i < n; ++i) {
         if (!(x[i] >= 0.0) || !is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         s += x[i];
     }
     const f64 nd = as<f64>(n);
-    out.p1 = s / nd;
-    out.ci_lo = (s == 0.0) ? 0.0 : (chi2_inv(0.5 * alpha, 2.0 * s) / (2.0 * nd));
-    out.ci_hi = chi2_inv(1.0 - 0.5 * alpha, 2.0 * (s + 1.0)) / (2.0 * nd);
-    return StatsStatus::kOk;
+    const f64 p1 = s / nd;
+    const f64 ci_lo = (s == 0.0) ? 0.0 : (chi2_inv(0.5 * alpha, 2.0 * s) / (2.0 * nd));
+    const f64 ci_hi = chi2_inv(1.0 - 0.5 * alpha, 2.0 * (s + 1.0)) / (2.0 * nd);
+    return Fit1Result{p1, ci_lo, ci_hi};
 }
 
-StatsStatus unifit(ArrayRef<f64> x, f64 alpha, Fit2Result& out) noexcept {
-    const f64 nanv = qnan();
-    out = {nanv, nanv, nanv, nanv, nanv, nanv};
+Result<Fit2Result> unifit(ArrayRef<f64> x, f64 alpha) noexcept {
     const usize n = x.size();
     if (n == 0 || !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!is_finite(x[0])) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     f64 mn = x[0];
     f64 mx = mn;
     for (usize i = 1; i < n; ++i) {
         if (!is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         if (x[i] < mn) {
             mn = x[i];
@@ -311,39 +362,29 @@ StatsStatus unifit(ArrayRef<f64> x, f64 alpha, Fit2Result& out) noexcept {
         }
     }
     const f64 delta = (mx - mn) * (pow(alpha, -1.0 / as<f64>(n)) - 1.0);
-    out.p1 = mn;
-    out.p2 = mx;
-    out.ci1_lo = mn - delta;
-    out.ci1_hi = mn;
-    out.ci2_lo = mx;
-    out.ci2_hi = mx + delta;
-    return StatsStatus::kOk;
+    return Fit2Result{mn, mx, mn - delta, mn, mx, mx + delta};
 }
 
-StatsStatus binofit_scalar(f64 k, f64 n, f64 alpha, Fit1Result& out) noexcept {
-    const f64 nanv = qnan();
+Result<Fit1Result> binofit_scalar(f64 k, f64 n, f64 alpha) noexcept {
     if (!(n > 0.0) || !is_finite(n) || floor(n) != n || !(k >= 0.0 && k <= n) ||
         !is_finite(k) || floor(k) != k || !(alpha > 0.0 && alpha < 1.0)) {
-        out = {nanv, nanv, nanv};
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
-    out.p1 = k / n;
-    out.ci_lo = (k == 0.0) ? 0.0 : beta_inv(0.5 * alpha, k, n - k + 1.0);
-    out.ci_hi = (k == n) ? 1.0 : beta_inv(1.0 - 0.5 * alpha, k + 1.0, n - k);
-    return StatsStatus::kOk;
+    const f64 p1 = k / n;
+    const f64 ci_lo = (k == 0.0) ? 0.0 : beta_inv(0.5 * alpha, k, n - k + 1.0);
+    const f64 ci_hi = (k == n) ? 1.0 : beta_inv(1.0 - 0.5 * alpha, k + 1.0, n - k);
+    return Fit1Result{p1, ci_lo, ci_hi};
 }
 
-StatsStatus raylfit(ArrayRef<f64> x, f64 alpha, Fit1Result& out) noexcept {
-    const f64 nanv = qnan();
-    out = {nanv, nanv, nanv};
+Result<Fit1Result> raylfit(ArrayRef<f64> x, f64 alpha) noexcept {
     const usize n = x.size();
     if (n == 0 || !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     f64 s2 = 0.0;
     for (usize i = 0; i < n; ++i) {
         if (!(x[i] >= 0.0) || !is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         s2 += x[i] * x[i];
     }
@@ -351,10 +392,7 @@ StatsStatus raylfit(ArrayRef<f64> x, f64 alpha, Fit1Result& out) noexcept {
     const f64 sigma = sqrt(s2 / two_n);
     const f64 chi_u = chi2_inv(1.0 - 0.5 * alpha, two_n);
     const f64 chi_l = chi2_inv(0.5 * alpha, two_n);
-    out.p1 = sigma;
-    out.ci_lo = sigma * sqrt(two_n / chi_u);
-    out.ci_hi = sigma * sqrt(two_n / chi_l);
-    return StatsStatus::kOk;
+    return Fit1Result{sigma, sigma * sqrt(two_n / chi_u), sigma * sqrt(two_n / chi_l)};
 }
 
 // ============================================================================
@@ -399,76 +437,28 @@ f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f6
     return nl;
 }
 
-f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
-            f64* avar_out) noexcept {
-    const f64 nanv = qnan();
-    const usize n = x.size();
-    if (n == 0) {
-        if (avar_out) {
-            *avar_out = nanv;
-        }
-        return 0.0;
-    }
-    if (!(mu > 0.0)) {
-        if (avar_out) {
-            *avar_out = nanv;
-        }
-        return nanv;
-    }
-    const bool use_c = !cens.empty();
-    const bool use_f = !freq.empty();
-    if ((use_c && cens.size() != n) || (use_f && freq.size() != n)) {
-        if (avar_out) {
-            *avar_out = nanv;
-        }
-        return nanv;
-    }
-    const f64 inv_mu = 1.0 / mu;
-    const f64 inv_mu2 = inv_mu * inv_mu;
-    const f64 inv_mu3 = inv_mu2 * inv_mu;
-    const f64 log_mu = log(mu);
+f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq) noexcept {
+    return explike_impl(mu, x, cens, freq, nullptr);
+}
 
-    f64 nl = 0.0;
-    f64 info = 0.0;
-    bool any = false;
-    for (usize i = 0; i < n; ++i) {
-        const f64 w = use_f ? freq[i] : 1.0;
-        if (w == 0.0) {
-            continue;
-        }
-        const f64 xi = x[i];
-        if (!(xi >= 0.0)) {
-            if (avar_out) {
-                *avar_out = nanv;
-            }
-            return nanv;
-        }
-        any = true;
-        const bool is_cens = use_c && (cens[i] != 0.0);
-        if (is_cens) {
-            nl += w * (xi * inv_mu);
-            info += w * (2.0 * xi * inv_mu3);
-        } else {
-            nl += w * (log_mu + xi * inv_mu);
-            info += w * (-inv_mu2 + 2.0 * xi * inv_mu3);
-        }
-    }
-    if (avar_out) {
-        *avar_out = (!any || info == 0.0 || !is_finite(info)) ? nanv : (1.0 / info);
-    }
-    return any ? nl : 0.0;
+f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
+            f64& out_avar) noexcept {
+    return explike_impl(mu, x, cens, freq, &out_avar);
 }
 
 f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
-             f64* avar_out_2x2) noexcept {
+             MutMatRef<f64> out_avar) noexcept {
     const f64 nanv = qnan();
+    const bool want_avar = !out_avar.empty();
     auto set_avar_nan = [&]() {
-        if (avar_out_2x2) {
-            for (i32 i = 0; i < 4; ++i) {
-                avar_out_2x2[i] = nanv;
-            }
+        if (want_avar) {
+            out_avar.fill(nanv);
         }
     };
+    if (want_avar && (out_avar.rows() != 2u || out_avar.cols() != 2u)) {
+        set_avar_nan();
+        return nanv;
+    }
     const usize n = x.size();
     if (n == 0) {
         set_avar_nan();
@@ -527,7 +517,7 @@ f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f6
             i01 += w * (z * hp + h) * inv_s2;
         }
     }
-    if (avar_out_2x2) {
+    if (want_avar) {
         if (!any) {
             set_avar_nan();
         } else {
@@ -536,10 +526,10 @@ f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f6
                 set_avar_nan();
             } else {
                 const f64 inv = 1.0 / det;
-                avar_out_2x2[0] = i11 * inv;
-                avar_out_2x2[1] = -i01 * inv;
-                avar_out_2x2[2] = -i01 * inv;
-                avar_out_2x2[3] = i00 * inv;
+                out_avar(0, 0) = i11 * inv;
+                out_avar(1, 0) = -i01 * inv;
+                out_avar(0, 1) = -i01 * inv;
+                out_avar(1, 1) = i00 * inv;
             }
         }
     }

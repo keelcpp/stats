@@ -280,27 +280,27 @@ f64 nll_gev(f64 k, f64 sigma, f64 mu, ArrayRef<f64> xv) noexcept {
 
 } // namespace
 
-StatsStatus gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
-                   bool compute_ci, Fit2Result& out) noexcept {
+Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
+                          bool compute_ci) noexcept {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if ((!cens.empty() && cens.size() != n) || (!freq.empty() && freq.size() != n)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     bool has_cens = false;
     bool freq_trivial = true;
     for (usize i = 0; i < n; ++i) {
         if (!(x[i] > 0.0) || !is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         if (!cens.empty() && cens[i] != 0.0) {
             has_cens = true;
         }
         if (!freq.empty()) {
             if (!(freq[i] >= 0.0) || !is_finite(freq[i])) {
-                return StatsStatus::kInvalidArgument;
+                return Error{ErrorCode::InvalidArgument};
             }
             if (freq[i] != 1.0) {
                 freq_trivial = false;
@@ -352,7 +352,7 @@ StatsStatus gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
             slx += f * u * log(x[i]);
         }
         if (!(nuw >= 2.0)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         const f64 mean_uw = sx / nuw;
         const f64 s_init = log(mean_uw) - slx / nuw;
@@ -416,7 +416,7 @@ StatsStatus gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
         }
     }
 
-    out = Fit2Result{a, b, 0.0, 0.0, 0.0, 0.0};
+    Fit2Result out{a, b, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         if (!has_cens && freq_trivial) {
             wald_ci_fd_2d([&](f64 aa, f64 bb) noexcept { return nll_gam_simple(aa, bb, x); }, a, b,
@@ -427,30 +427,30 @@ StatsStatus gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
                 CiTransform::kLog, CiTransform::kLog, alpha, out);
         }
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
-                   bool compute_ci, Fit2Result& out, Allocator* alloc) {
+Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
+                          bool compute_ci, Allocator* alloc) {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if ((!cens.empty() && cens.size() != n) || (!freq.empty() && freq.size() != n)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     bool has_cens = false;
     bool freq_trivial = true;
     for (usize i = 0; i < n; ++i) {
         if (!(x[i] > 0.0) || !is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         if (!cens.empty() && cens[i] != 0.0) {
             has_cens = true;
         }
         if (!freq.empty()) {
             if (!(freq[i] >= 0.0) || !is_finite(freq[i])) {
-                return StatsStatus::kInvalidArgument;
+                return Error{ErrorCode::InvalidArgument};
             }
             if (freq[i] != 1.0) {
                 freq_trivial = false;
@@ -480,7 +480,7 @@ StatsStatus wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
         }
         const f64 sd_log = sqrt(v2 / as<f64>(n));
         if (!(sd_log > 0.0)) {
-            return StatsStatus::kSingularMatrix;
+            return Error{ErrorCode::Singular};
         }
         b = kPi / (sd_log * sqrt(6.0));
         if (!(b > 0.1) || !is_finite(b)) {
@@ -534,7 +534,7 @@ StatsStatus wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
             sum_lx += f * u * lx[i];
         }
         if (!(nuw_init > 0.0)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         const f64 mean_log = sum_lx / nuw_init;
         f64 v2 = 0.0;
@@ -601,7 +601,7 @@ StatsStatus wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
         b = bcur;
     }
 
-    out = Fit2Result{a, b, 0.0, 0.0, 0.0, 0.0};
+    Fit2Result out{a, b, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         if (!has_cens && freq_trivial) {
             wald_ci_fd_2d([&](f64 aa, f64 bb) noexcept { return nll_wbl_simple(aa, bb, x); }, a, b,
@@ -612,13 +612,13 @@ StatsStatus wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 
                 CiTransform::kLog, CiTransform::kLog, alpha, out);
         }
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out) noexcept {
+Result<Fit2Result> betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     f64 sum_x = 0.0;
     f64 sum_log_x = 0.0;
@@ -626,7 +626,7 @@ StatsStatus betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out
     for (usize i = 0; i < n; ++i) {
         const f64 v = x[i];
         if (!(v > 0.0 && v < 1.0)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         sum_x += v;
         sum_log_x += log(v);
@@ -641,7 +641,7 @@ StatsStatus betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out
     }
     v0 /= dn;
     if (!(v0 > 0.0)) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
     if (v0 >= mean_x * (1.0 - mean_x)) {
         v0 = mean_x * (1.0 - mean_x) * 0.5;
@@ -682,7 +682,7 @@ StatsStatus betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out
         }
     }
 
-    out = Fit2Result{a, b, 0.0, 0.0, 0.0, 0.0};
+    Fit2Result out{a, b, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         const f64 tab = trigamma_local(a + b);
         const f64 h11 = dn * (trigamma_local(a) - tab);
@@ -691,19 +691,19 @@ StatsStatus betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out
         wald_ci_from_hessian_2d(a, b, h11, h22, h12, CiTransform::kLog, CiTransform::kLog, alpha,
                                 out);
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out) noexcept {
+Result<Fit2Result> nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     f64 sum = 0.0;
     for (usize i = 0; i < n; ++i) {
         const f64 v = x[i];
         if (!(v >= 0.0) || !is_finite(v) || abs(v - round(v)) > 1e-9) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         sum += v;
     }
@@ -716,7 +716,7 @@ StatsStatus nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out
     }
     const f64 var_x = v2 / as<f64>(n - 1);
     if (var_x <= mean_x) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
     f64 r = (mean_x * mean_x) / (var_x - mean_x);
     if (!(r > 0.0)) {
@@ -744,7 +744,7 @@ StatsStatus nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out
     }
     const f64 p = r / (r + mean_x);
 
-    out = Fit2Result{r, p, 0.0, 0.0, 0.0, 0.0};
+    Fit2Result out{r, p, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         f64 sxh = 0.0;
         for (usize i = 0; i < n; ++i) {
@@ -756,17 +756,17 @@ StatsStatus nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out
         wald_ci_from_hessian_2d(r, p, h11, h22, h12, CiTransform::kLog, CiTransform::kLogit, alpha,
                                 out);
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
-                  bool compute_ci, Fit2Result& out) noexcept {
+Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
+                         bool compute_ci) noexcept {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if ((!cens.empty() && cens.size() != n) || (!freq.empty() && freq.size() != n)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     bool freq_trivial = true;
     f64 sum_fw = 0.0;
@@ -774,11 +774,11 @@ StatsStatus evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 a
     f64 sum_uwx = 0.0;
     for (usize i = 0; i < n; ++i) {
         if (!is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         const f64 f = freq.empty() ? 1.0 : freq[i];
         if (!(f >= 0.0) || !is_finite(f)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         if (f != 1.0) {
             freq_trivial = false;
@@ -789,7 +789,7 @@ StatsStatus evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 a
         sum_uwx += f * u * x[i];
     }
     if (sum_uw < 2.0) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
 
     const bool has_cens = (sum_uw < sum_fw);
@@ -804,7 +804,7 @@ StatsStatus evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 a
     var_uw /= sum_uw;
     if (!(var_uw > 0.0)) {
         if (!has_cens && freq_trivial) {
-            return StatsStatus::kSingularMatrix;
+            return Error{ErrorCode::Singular};
         }
         var_uw = 1.0;
     }
@@ -921,22 +921,22 @@ StatsStatus evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 a
         }
     }
 
-    out = Fit2Result{mu, sigma, 0.0, 0.0, 0.0, 0.0};
+    Fit2Result out{mu, sigma, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         wald_ci_fd_2d([&](f64 m, f64 s) noexcept { return nll_ev_full(m, s, x, cens, freq); }, mu,
                       sigma, CiTransform::kLinear, CiTransform::kLog, alpha, out);
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus gpfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out, Allocator* alloc) {
+Result<Fit2Result> gpfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator* alloc) {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
         if (!is_finite(x[i]) || x[i] < 0.0) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
     }
 
@@ -950,7 +950,7 @@ StatsStatus gpfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out, 
     const f64 dn = as<f64>(n);
     const f64 beta0 = sum_x / dn;
     if (!(beta0 > 0.0)) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
     f64 beta1 = 0.0;
     for (usize i = 0; i < n; ++i) {
@@ -1032,22 +1032,22 @@ StatsStatus gpfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit2Result& out, 
         }
     }
 
-    out = Fit2Result{k_hat, sigma_hat, 0.0, 0.0, 0.0, 0.0};
+    Fit2Result out{k_hat, sigma_hat, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         wald_ci_fd_2d([&](f64 k, f64 s) noexcept { return nll_gp(k, s, x); }, k_hat, sigma_hat,
                       CiTransform::kLinear, CiTransform::kLog, alpha, out);
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit3Result& out, Allocator* alloc) {
+Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator* alloc) {
     const usize n = x.size();
     if (n < 3 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
         if (!is_finite(x[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
     }
 
@@ -1075,7 +1075,7 @@ StatsStatus gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit3Result& out,
     }
     const f64 sample_sd = sqrt(sample_var / (dn - 1.0));
     if (!(sample_sd > 0.0)) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
 
     constexpr f64 kLn2Ln3 = 0.6309297535714574;
@@ -1212,7 +1212,7 @@ StatsStatus gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit3Result& out,
         }
     }
 
-    out = Fit3Result{k, sigma, mu, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    Fit3Result out{k, sigma, mu, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         const f64 qnan = Limits<f64>::quiet_nan();
         const f64 hk = max(abs(k), 0.5) * 1e-5;
@@ -1235,7 +1235,7 @@ StatsStatus gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit3Result& out,
                         hkm * (hks * hsm - hss * hkm);
         if (!(det > 1e-300)) {
             out.ci1_lo = out.ci1_hi = out.ci2_lo = out.ci2_hi = out.ci3_lo = out.ci3_hi = qnan;
-            return StatsStatus::kOk;
+            return out;
         }
         const f64 se_k = sqrt(max((hss * hmm - hsm * hsm) / det, 0.0));
         const f64 se_s = sqrt(max((hkk * hmm - hkm * hkm) / det, 0.0));
@@ -1249,7 +1249,7 @@ StatsStatus gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Fit3Result& out,
         out.ci3_lo = mu - z * se_m;
         out.ci3_hi = mu + z * se_m;
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
 } // namespace keel::stats

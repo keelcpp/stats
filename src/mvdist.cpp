@@ -22,13 +22,15 @@ inline bool mul_overflows(usize a, usize b) noexcept {
     return a != 0u && b > Limits<usize>::kMax / a;
 }
 
-bool psd_quad_forms(ArrayRef<f64> x0_col_major, usize n, usize d, ArrayRef<f64> sig_col_major,
-                    Array<f64>& quad, f64& log_half_det, bool& degenerate, Allocator* alloc) {
+bool psd_quad_forms(MatRef<f64> x0, MatRef<f64> sig, Array<f64>& quad, f64& log_half_det,
+                    bool& degenerate, Allocator* alloc) {
+    const usize n = x0.rows();
+    const usize d = sig.rows();
     Array<f64> sym(d * d, 0.0, alloc);
     for (usize j = 0; j < d; ++j) {
         for (usize i = 0; i < d; ++i) {
-            const f64 v1 = sig_col_major[i + j * d];
-            const f64 v2 = sig_col_major[j + i * d];
+            const f64 v1 = sig(i, j);
+            const f64 v2 = sig(j, i);
             if (!is_finite(v1) || !is_finite(v2)) {
                 return false;
             }
@@ -37,7 +39,8 @@ bool psd_quad_forms(ArrayRef<f64> x0_col_major, usize n, usize d, ArrayRef<f64> 
     }
     Array<f64> evec(d * d, 0.0, alloc);
     Array<f64> eval(d, 0.0, alloc);
-    linalg::eig_sym(sym.data(), d, evec.data(), eval.data(), alloc);
+    (void)linalg::eig_sym(MatRef<f64>(sym.as_ref(), d, d), MutMatRef<f64>(evec.as_mut_ref(), d, d),
+                          eval.as_mut_ref(), alloc);
 
     f64 max_abs = 0.0;
     for (usize i = 0; i < d; ++i) {
@@ -70,7 +73,7 @@ bool psd_quad_forms(ArrayRef<f64> x0_col_major, usize n, usize d, ArrayRef<f64> 
         for (usize r = 0; r < n; ++r) {
             f64 s = 0.0;
             for (usize j = 0; j < d; ++j) {
-                s += evec[j + i * d] * x0_col_major[r + j * n];
+                s += evec[j + i * d] * x0(r, j);
             }
             quad[r] += s * s / eval[i];
         }
@@ -104,84 +107,97 @@ Array<i32> generate_primes(usize count, Allocator* alloc) {
 
 } // namespace
 
-StatsStatus mvnpdf_full(ArrayRef<f64> x0_col_major, usize n, usize d, ArrayRef<f64> sigma_col_major,
-                        MutArrayRef<f64> out, Allocator* alloc) {
-    if (d == 0 || mul_overflows(n, d) || mul_overflows(d, d) || x0_col_major.size() < n * d ||
-        sigma_col_major.size() < d * d || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error mvnpdf_full(MatRef<f64> x0, MatRef<f64> sigma, MutArrayRef<f64> out, Allocator* alloc) {
+    const usize d = sigma.rows();
+    if (d == 0 || sigma.cols() != d || mul_overflows(d, d)) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (n == 0) {
-        return StatsStatus::kOk;
+    if (x0.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = x0.rows();
+    if (x0.cols() != d || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> quad(scratch.allocator());
     f64 log_half_det = 0.0;
     bool degenerate = false;
-    if (!psd_quad_forms(x0_col_major, n, d, sigma_col_major, quad, log_half_det, degenerate,
-                        scratch.allocator())) {
-        return StatsStatus::kSingularMatrix;
+    if (!psd_quad_forms(x0, sigma, quad, log_half_det, degenerate, scratch.allocator())) {
+        return Error{ErrorCode::Singular};
     }
     if (degenerate) {
         for (usize r = 0; r < n; ++r) {
             out[r] = 0.0;
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
     const f64 base = -0.5 * as<f64>(d) * kLog2Pi;
     for (usize r = 0; r < n; ++r) {
         out[r] = exp(base - log_half_det - 0.5 * quad[r]);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus mvnpdf_diag(ArrayRef<f64> x0_col_major, usize n, usize d, ArrayRef<f64> diag_var,
-                        MutArrayRef<f64> out) noexcept {
-    if (d == 0 || mul_overflows(n, d) || x0_col_major.size() < n * d || diag_var.size() < d ||
-        out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error mvnpdf_diag(MatRef<f64> x0, ArrayRef<f64> diag_var, MutArrayRef<f64> out) noexcept {
+    const usize d = diag_var.size();
+    if (d == 0) {
+        return Error{ErrorCode::InvalidArgument};
     }
     f64 log_half_det = 0.0;
     for (usize j = 0; j < d; ++j) {
         if (!(diag_var[j] > 0.0) || !is_finite(diag_var[j])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         log_half_det += 0.5 * log(diag_var[j]);
+    }
+    if (x0.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = x0.rows();
+    if (x0.cols() != d || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 base = -0.5 * as<f64>(d) * kLog2Pi;
     for (usize r = 0; r < n; ++r) {
         f64 q = 0.0;
         for (usize j = 0; j < d; ++j) {
-            const f64 dx = x0_col_major[r + j * n];
+            const f64 dx = x0(r, j);
             q += dx * dx / diag_var[j];
         }
         out[r] = exp(base - log_half_det - 0.5 * q);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus mvtpdf_full(ArrayRef<f64> x_col_major, usize n, usize d, ArrayRef<f64> corr_col_major,
-                        ArrayRef<f64> df_per_row, MutArrayRef<f64> out, Allocator* alloc) {
-    if (d == 0 || mul_overflows(n, d) || mul_overflows(d, d) || x_col_major.size() < n * d ||
-        corr_col_major.size() < d * d || df_per_row.size() < n || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error mvtpdf_full(MatRef<f64> x, MatRef<f64> corr, ArrayRef<f64> df_per_row, MutArrayRef<f64> out,
+                  Allocator* alloc) {
+    const usize d = corr.rows();
+    if (d == 0 || corr.cols() != d || mul_overflows(d, d)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (x.empty()) {
+        return (df_per_row.empty() && out.empty()) ? Error::ok()
+                                                   : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = x.rows();
+    if (x.cols() != d || df_per_row.size() < n || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize r = 0; r < n; ++r) {
         if (!(df_per_row[r] > 0.0)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
-    }
-    if (n == 0) {
-        return StatsStatus::kOk;
     }
 
     ArenaTemp scratch = get_scratch(alloc);
-    Array<f64> cm(ArrayRef<f64>(corr_col_major.data(), d * d), scratch.allocator());
+    Array<f64> cm = Array<f64>::from(corr.flat(), scratch.allocator());
     Array<f64> sq(d, 0.0, scratch.allocator());
     bool unit_diag = true;
     for (usize i = 0; i < d; ++i) {
         const f64 diag = cm[i + i * d];
         if (!(diag > 0.0) || !is_finite(diag)) {
-            return StatsStatus::kSingularMatrix;
+            return Error{ErrorCode::Singular};
         }
         sq[i] = sqrt(diag);
         if (diag != 1.0) {
@@ -199,10 +215,10 @@ StatsStatus mvtpdf_full(ArrayRef<f64> x_col_major, usize n, usize d, ArrayRef<f6
     Array<f64> quad(scratch.allocator());
     f64 log_half_det = 0.0;
     bool degenerate = false;
-    if (!psd_quad_forms(x_col_major, n, d, cm.as_ref(), quad, log_half_det, degenerate,
+    if (!psd_quad_forms(x, MatRef<f64>(cm.as_ref(), d, d), quad, log_half_det, degenerate,
                         scratch.allocator()) ||
         degenerate) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
 
     const f64 dd = as<f64>(d);
@@ -218,14 +234,21 @@ StatsStatus mvtpdf_full(ArrayRef<f64> x_col_major, usize n, usize d, ArrayRef<f6
                            0.5 * (nu + dd) * log1p(quad[r] / nu);
         out[r] = exp(logpdf);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus mnpdf_rows(ArrayRef<f64> x_col_major, usize m, usize k, ArrayRef<f64> p_col_major,
-                       usize mm, MutArrayRef<f64> out) noexcept {
-    if (k == 0 || (mm != 1 && mm != m) || mul_overflows(m, k) || mul_overflows(mm, k) ||
-        x_col_major.size() < m * k || p_col_major.size() < mm * k || out.size() < m) {
-        return StatsStatus::kInvalidArgument;
+Error mnpdf_rows(MatRef<f64> x, MatRef<f64> p, MutArrayRef<f64> out) noexcept {
+    if (p.empty()) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    const usize k = p.cols();
+    const usize mm = p.rows();
+    if (x.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize m = x.rows();
+    if (x.cols() != k || (mm != 1u && mm != m) || out.size() < m) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 eps_d = Limits<f64>::kEpsilon;
     const f64 qnan = Limits<f64>::quiet_nan();
@@ -236,7 +259,7 @@ StatsStatus mnpdf_rows(ArrayRef<f64> x_col_major, usize m, usize k, ArrayRef<f64
         bool x_bad = false;
         bool x_nan = false;
         for (usize j = 0; j < k; ++j) {
-            const f64 v = x_col_major[r + j * m];
+            const f64 v = x(r, j);
             if (is_nan(v)) {
                 x_nan = true;
             }
@@ -248,7 +271,7 @@ StatsStatus mnpdf_rows(ArrayRef<f64> x_col_major, usize m, usize k, ArrayRef<f64
         f64 p_sum = 0.0;
         bool p_bad = false;
         for (usize j = 0; j < k; ++j) {
-            const f64 v = p_col_major[pr + j * mm];
+            const f64 v = p(pr, j);
             if (!(v >= 0.0 && v <= 1.0)) {
                 p_bad = true;
             }
@@ -268,68 +291,68 @@ StatsStatus mnpdf_rows(ArrayRef<f64> x_col_major, usize m, usize k, ArrayRef<f64
         }
         f64 lp = specfun::gammaln(n_tot + 1.0);
         for (usize j = 0; j < k; ++j) {
-            const f64 xv = x_col_major[r + j * m];
+            const f64 xv = x(r, j);
             lp -= specfun::gammaln(xv + 1.0);
             if (xv > 0.0) {
-                lp += xv * log(p_col_major[pr + j * mm]);
+                lp += xv * log(p(pr, j));
             }
         }
         out[r] = exp(lp);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
 // Covariance Factorization & Multivariate CDFs (cholcov, corrcov, mvncdf, mvtcdf)
 // ============================================================================
 
-StatsStatus cholcov(ArrayRef<f64> sigma_col_major, usize n, CholCovResult& out, Allocator* alloc) {
-    if (mul_overflows(n, n) || sigma_col_major.size() < n * n) {
-        return StatsStatus::kInvalidArgument;
+Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
+    if (sigma.rows() != sigma.cols()) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    out.t_col_major.clear();
+    const usize n = sigma.rows();
+    CholCovResult out(alloc);
     out.rows = 0;
     out.cols = n;
     out.non_pd_count = 0;
     if (n == 0) {
-        return StatsStatus::kOk;
+        return out;
     }
 
     // Validate finiteness and symmetry.
     f64 max_diag = 0.0;
     for (usize i = 0; i < n; ++i) {
-        const f64 d = sigma_col_major[i + i * n];
+        const f64 d = sigma(i, i);
         if (!is_finite(d)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         max_diag = max(max_diag, abs(d));
     }
     const f64 sym_tol = 10.0 * Limits<f64>::kEpsilon * max(max_diag, 1.0);
     for (usize j = 0; j < n; ++j) {
         for (usize i = j + 1; i < n; ++i) {
-            const f64 a = sigma_col_major[i + j * n];
-            const f64 b = sigma_col_major[j + i * n];
+            const f64 a = sigma(i, j);
+            const f64 b = sigma(j, i);
             if (!is_finite(a) || !is_finite(b)) {
-                return StatsStatus::kInvalidArgument;
+                return Error{ErrorCode::InvalidArgument};
             }
             if (abs(a - b) > sym_tol * max(1.0, max(abs(a), abs(b)))) {
                 out.non_pd_count = n;
                 out.rows = 0;
                 out.cols = 0;
-                return StatsStatus::kOk;
+                return out;
             }
         }
     }
 
     // 1. Try positive-definite upper Cholesky R'*R = sigma.
     Array<f64> chol_buf(n * n, 0.0, alloc);
-    const usize fail_idx = linalg::cholesky_upper(sigma_col_major.data(), chol_buf.data(), n);
-    if (fail_idx == 0) {
-        out.t_col_major = move(chol_buf);
+    if (linalg::cholesky_upper(sigma, MutMatRef<f64>(chol_buf.as_mut_ref(), n, n)).is_ok()) {
+        out.t = move(chol_buf);
         out.rows = n;
         out.cols = n;
         out.non_pd_count = 0;
-        return StatsStatus::kOk;
+        return out;
     }
 
     // 2. Fall back to symmetric eigendecomposition.
@@ -337,12 +360,14 @@ StatsStatus cholcov(ArrayRef<f64> sigma_col_major, usize n, CholCovResult& out, 
     Array<f64> sym(n * n, 0.0, scratch.allocator());
     for (usize j = 0; j < n; ++j) {
         for (usize i = 0; i < n; ++i) {
-            sym[i + j * n] = 0.5 * (sigma_col_major[i + j * n] + sigma_col_major[j + i * n]);
+            sym[i + j * n] = 0.5 * (sigma(i, j) + sigma(j, i));
         }
     }
     Array<f64> evec(n * n, 0.0, scratch.allocator());
     Array<f64> eval(n, 0.0, scratch.allocator());
-    linalg::eig_sym(sym.data(), n, evec.data(), eval.data(), scratch.allocator());
+    (void)linalg::eig_sym(MatRef<f64>(sym.as_ref(), n, n),
+                          MutMatRef<f64>(evec.as_mut_ref(), n, n), eval.as_mut_ref(),
+                          scratch.allocator());
 
     f64 max_abs_d = 0.0;
     for (usize i = 0; i < n; ++i) {
@@ -360,7 +385,7 @@ StatsStatus cholcov(ArrayRef<f64> sigma_col_major, usize n, CholCovResult& out, 
         out.non_pd_count = neg_cnt;
         out.rows = 0;
         out.cols = 0;
-        return StatsStatus::kOk;
+        return out;
     }
 
     Array<usize> keep(scratch.allocator());
@@ -371,30 +396,29 @@ StatsStatus cholcov(ArrayRef<f64> sigma_col_major, usize n, CholCovResult& out, 
         }
     }
     const usize r = keep.size();
-    out.t_col_major = Array<f64>(r * n, 0.0, alloc);
+    out.t = Array<f64>(r * n, 0.0, alloc);
     for (usize k = 0; k < r; ++k) {
         const usize col = keep[k];
         const f64 s = sqrt(eval[col]);
         for (usize j = 0; j < n; ++j) {
-            out.t_col_major[k + j * r] = s * evec[j + col * n];
+            out.t[k + j * r] = s * evec[j + col * n];
         }
     }
     out.rows = r;
     out.cols = n;
     out.non_pd_count = 0;
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus corrcov(ArrayRef<f64> c_col_major, usize n, MutArrayRef<f64> out_r_col_major,
-                    MutArrayRef<f64> out_sigma) noexcept {
-    if (n == 0 || mul_overflows(n, n) || c_col_major.size() < n * n ||
-        out_r_col_major.size() < n * n || out_sigma.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error corrcov(MatRef<f64> c, MutMatRef<f64> out_r, MutArrayRef<f64> out_sigma) noexcept {
+    const usize n = c.rows();
+    if (n == 0 || c.cols() != n || out_r.rows() != n || out_r.cols() != n || out_sigma.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
-        const f64 v = c_col_major[i + i * n];
+        const f64 v = c(i, i);
         if (!(v >= 0.0) || !is_finite(v)) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         out_sigma[i] = sqrt(v);
     }
@@ -402,33 +426,32 @@ StatsStatus corrcov(ArrayRef<f64> c_col_major, usize n, MutArrayRef<f64> out_r_c
     for (usize j = 0; j < n; ++j) {
         for (usize i = 0; i < n; ++i) {
             if (i == j) {
-                out_r_col_major[i + j * n] = (out_sigma[i] > 0.0) ? 1.0 : nanv;
+                out_r(i, j) = (out_sigma[i] > 0.0) ? 1.0 : nanv;
             } else {
                 const f64 denom = out_sigma[i] * out_sigma[j];
-                out_r_col_major[i + j * n] =
-                    (denom == 0.0) ? nanv : (c_col_major[i + j * n] / denom);
+                out_r(i, j) = (denom == 0.0) ? nanv : (c(i, j) / denom);
             }
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-f64 genz_sov_mvncdf(ArrayRef<f64> l_row_major, usize d, ArrayRef<f64> a, ArrayRef<f64> b,
-                    usize max_evals, f64 tol, Allocator* alloc) {
+f64 genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usize max_evals, f64 tol,
+                    Allocator* alloc) {
     const f64 qnan = Limits<f64>::quiet_nan();
-    if (d == 0 || mul_overflows(d, d) || l_row_major.size() < d * d || a.size() < d ||
-        b.size() < d || !(tol >= 0.0)) {
+    const usize d = l.rows();
+    if (d == 0 || l.cols() != d || a.size() < d || b.size() < d || !(tol >= 0.0)) {
         return qnan;
     }
     for (usize i = 0; i < d; ++i) {
         if (is_nan(a[i]) || is_nan(b[i])) {
             return qnan;
         }
-        if (!(l_row_major[i * d + i] > 0.0) || !is_finite(l_row_major[i * d + i])) {
+        if (!(l(i, i) > 0.0) || !is_finite(l(i, i))) {
             return qnan;
         }
         for (usize k = 0; k < i; ++k) {
-            if (!is_finite(l_row_major[i * d + k])) {
+            if (!is_finite(l(i, k))) {
                 return qnan;
             }
         }
@@ -445,8 +468,8 @@ f64 genz_sov_mvncdf(ArrayRef<f64> l_row_major, usize d, ArrayRef<f64> a, ArrayRe
         }
         return 0.5 * erfc(-x * kInvSqrt2);
     };
-    const f64 d0 = eval_phi(a[0] / l_row_major[0]);
-    const f64 e0 = eval_phi(b[0] / l_row_major[0]);
+    const f64 d0 = eval_phi(a[0] / l(0, 0));
+    const f64 e0 = eval_phi(b[0] / l(0, 0));
     const f64 f0 = max(0.0, e0 - d0);
     if (f0 == 0.0 || d <= 1) {
         return f0;
@@ -478,10 +501,10 @@ f64 genz_sov_mvncdf(ArrayRef<f64> l_row_major, usize d, ArrayRef<f64> a, ArrayRe
             y[i - 1] = norm_inv(u, 0.0, 1.0);
             f64 s = 0.0;
             for (usize k = 0; k < i; ++k) {
-                s += l_row_major[i * d + k] * y[k];
+                s += l(i, k) * y[k];
             }
-            const f64 di = eval_phi((a[i] - s) / l_row_major[i * d + i]);
-            const f64 ei = eval_phi((b[i] - s) / l_row_major[i * d + i]);
+            const f64 di = eval_phi((a[i] - s) / l(i, i));
+            const f64 ei = eval_phi((b[i] - s) / l(i, i));
             const f64 diff = max(0.0, ei - di);
             f *= diff;
             if (f == 0.0) {
@@ -534,18 +557,18 @@ f64 genz_sov_mvncdf(ArrayRef<f64> l_row_major, usize d, ArrayRef<f64> a, ArrayRe
     return min(1.0, max(0.0, mean_est));
 }
 
-f64 mvtcdf_mc(ArrayRef<f64> l_row_major, usize d, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu,
-              i32 n_samples, u64 seed, Allocator* alloc) {
+f64 mvtcdf_mc(MatRef<f64> l, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu, i32 n_samples, u64 seed,
+              Allocator* alloc) {
     const f64 qnan = Limits<f64>::quiet_nan();
-    if (d == 0 || mul_overflows(d, d) || l_row_major.size() < d * d || xl.size() < d ||
-        xu.size() < d || !(df > 0.0)) {
+    const usize d = l.rows();
+    if (d == 0 || l.cols() != d || xl.size() < d || xu.size() < d || !(df > 0.0)) {
         return qnan;
     }
     for (usize i = 0; i < d; ++i) {
         if (is_nan(xl[i]) || is_nan(xu[i])) {
             return qnan;
         }
-        if (!(l_row_major[i * d + i] > 0.0) || !is_finite(l_row_major[i * d + i])) {
+        if (!(l(i, i) > 0.0) || !is_finite(l(i, i))) {
             return qnan;
         }
     }
@@ -555,10 +578,8 @@ f64 mvtcdf_mc(ArrayRef<f64> l_row_major, usize d, f64 df, ArrayRef<f64> xl, Arra
         }
     }
     if (d == 1) {
-        const f64 fu =
-            is_inf(xu[0]) ? (xu[0] > 0.0 ? 1.0 : 0.0) : t_cdf(xu[0] / l_row_major[0], df);
-        const f64 fl =
-            is_inf(xl[0]) ? (xl[0] > 0.0 ? 1.0 : 0.0) : t_cdf(xl[0] / l_row_major[0], df);
+        const f64 fu = is_inf(xu[0]) ? (xu[0] > 0.0 ? 1.0 : 0.0) : t_cdf(xu[0] / l(0, 0), df);
+        const f64 fl = is_inf(xl[0]) ? (xl[0] > 0.0 ? 1.0 : 0.0) : t_cdf(xl[0] / l(0, 0), df);
         return max(0.0, fu - fl);
     }
     if (n_samples < 2) {
@@ -586,7 +607,7 @@ f64 mvtcdf_mc(ArrayRef<f64> l_row_major, usize d, f64 df, ArrayRef<f64> xl, Arra
         for (usize j = 0; j < d; ++j) {
             f64 s = 0.0;
             for (usize k2 = 0; k2 <= j; ++k2) {
-                s += l_row_major[j * d + k2] * z[k2];
+                s += l(j, k2) * z[k2];
             }
             y[j] = s * scale;
             if (y[j] < xl[j] || y[j] > xu[j]) {

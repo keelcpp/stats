@@ -97,10 +97,6 @@ f64 bivnorm_cdf(f64 a, f64 b, f64 rho) noexcept {
         return max(0.0, std_phi(a) - std_phi(-b));
     }
 
-    // Drezner-Wesolowsky / Plackett representation with singularity-free substitution r = sin(t):
-    //   Phi_2(a, b; rho) = Phi(a)*Phi(b) + (1 / (2*pi)) * integral_0^{asin(rho)}
-    //                      exp(-(a^2 + b^2 - 2*a*b*sin(t)) / (2*cos^2(t))) dt.
-    // For |rho| near 1, integrate from asin(rho) to +/-pi/2 using the exact limit at |rho| = 1.
     const f64 theta_rho = asin(rho);
     auto integrand = [&](f64 t) noexcept -> f64 {
         const f64 st = sin(t);
@@ -146,26 +142,29 @@ f64 bivnorm_cdf(f64 a, f64 b, f64 rho) noexcept {
     return clamp(base + tail, 0.0, 1.0);
 }
 
-StatsStatus copula_pdf_gaussian(ArrayRef<f64> u_col_major, usize n, usize d,
-                                ArrayRef<f64> r_col_major, MutArrayRef<f64> out, Allocator* alloc) {
-    if (d < 2 || mul_overflows(n, d) || mul_overflows(d, d) || u_col_major.size() < n * d ||
-        r_col_major.size() < d * d || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_pdf_gaussian(MatRef<f64> u, MatRef<f64> r, MutArrayRef<f64> out, Allocator* alloc) {
+    const usize d = r.rows();
+    if (d < 2 || r.cols() != d || mul_overflows(d, d)) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (n == 0) {
-        return StatsStatus::kOk;
+    if (u.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u.rows();
+    if (u.cols() != d || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> l_mat(d * d, 0.0, scratch.allocator());
     for (usize i = 0; i < d; ++i) {
         for (usize j = 0; j < d; ++j) {
-            l_mat[i * d + j] = r_col_major[j * d + i];
+            l_mat[i * d + j] = r(i, j);
         }
     }
     f64 log_half_det = 0.0;
     if (!chol_lower_inplace(l_mat.data(), d, log_half_det)) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
     Array<f64> z(d, 0.0, scratch.allocator());
     Array<f64> y(d, 0.0, scratch.allocator());
@@ -174,7 +173,7 @@ StatsStatus copula_pdf_gaussian(ArrayRef<f64> u_col_major, usize n, usize d,
         bool has_nan = false;
         bool outside = false;
         for (usize j = 0; j < d; ++j) {
-            const f64 uij = u_col_major[j * n + i];
+            const f64 uij = u(i, j);
             if (is_nan(uij)) {
                 has_nan = true;
                 break;
@@ -192,7 +191,7 @@ StatsStatus copula_pdf_gaussian(ArrayRef<f64> u_col_major, usize n, usize d,
             continue;
         }
         for (usize j = 0; j < d; ++j) {
-            z[j] = norm_inv(u_col_major[j * n + i], 0.0, 1.0);
+            z[j] = norm_inv(u(i, j), 0.0, 1.0);
             y[j] = z[j];
         }
         chol_lower_solve(l_mat.data(), y.data(), d);
@@ -204,18 +203,23 @@ StatsStatus copula_pdf_gaussian(ArrayRef<f64> u_col_major, usize n, usize d,
         }
         out[i] = exp(-log_half_det - 0.5 * (yty - ztz));
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_cdf_gaussian_2d(ArrayRef<f64> u_col_major, usize n, f64 rho,
-                                   MutArrayRef<f64> out) noexcept {
-    if (mul_overflows(n, 2u) || u_col_major.size() < n * 2 || out.size() < n ||
-        !(rho >= -1.0 && rho <= 1.0)) {
-        return StatsStatus::kInvalidArgument;
+Error copula_cdf_gaussian_2d(MatRef<f64> u, f64 rho, MutArrayRef<f64> out) noexcept {
+    if (!(rho >= -1.0 && rho <= 1.0)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (u.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u.rows();
+    if (u.cols() != 2u || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
-        const f64 u1 = u_col_major[i];
-        const f64 u2 = u_col_major[n + i];
+        const f64 u1 = u(i, 0);
+        const f64 u2 = u(i, 1);
         if (is_nan(u1) || is_nan(u2)) {
             out[i] = qnan();
             continue;
@@ -236,32 +240,35 @@ StatsStatus copula_cdf_gaussian_2d(ArrayRef<f64> u_col_major, usize n, f64 rho,
         const f64 z2 = norm_inv(u2, 0.0, 1.0);
         out[i] = bivnorm_cdf(z1, z2, rho);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_pdf_t(ArrayRef<f64> u_col_major, usize n, usize d, ArrayRef<f64> r_col_major,
-                         f64 nu, MutArrayRef<f64> out, Allocator* alloc) {
-    if (d < 2 || !(nu > 0.0) || mul_overflows(n, d) || mul_overflows(d, d) ||
-        u_col_major.size() < n * d || r_col_major.size() < d * d || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_pdf_t(MatRef<f64> u, MatRef<f64> r, f64 nu, MutArrayRef<f64> out, Allocator* alloc) {
+    const usize d = r.rows();
+    if (d < 2 || !(nu > 0.0) || r.cols() != d || mul_overflows(d, d)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     if (is_inf(nu)) {
-        return copula_pdf_gaussian(u_col_major, n, d, r_col_major, out, alloc);
+        return copula_pdf_gaussian(u, r, out, alloc);
     }
-    if (n == 0) {
-        return StatsStatus::kOk;
+    if (u.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u.rows();
+    if (u.cols() != d || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> l_mat(d * d, 0.0, scratch.allocator());
     for (usize i = 0; i < d; ++i) {
         for (usize j = 0; j < d; ++j) {
-            l_mat[i * d + j] = r_col_major[j * d + i];
+            l_mat[i * d + j] = r(i, j);
         }
     }
     f64 log_half_det = 0.0;
     if (!chol_lower_inplace(l_mat.data(), d, log_half_det)) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
 
     const f64 dd = as<f64>(d);
@@ -276,7 +283,7 @@ StatsStatus copula_pdf_t(ArrayRef<f64> u_col_major, usize n, usize d, ArrayRef<f
         bool has_nan = false;
         bool outside = false;
         for (usize j = 0; j < d; ++j) {
-            const f64 uij = u_col_major[j * n + i];
+            const f64 uij = u(i, j);
             if (is_nan(uij)) {
                 has_nan = true;
                 break;
@@ -294,7 +301,7 @@ StatsStatus copula_pdf_t(ArrayRef<f64> u_col_major, usize n, usize d, ArrayRef<f
             continue;
         }
         for (usize j = 0; j < d; ++j) {
-            z[j] = t_inv(u_col_major[j * n + i], nu);
+            z[j] = t_inv(u(i, j), nu);
             y[j] = z[j];
         }
         chol_lower_solve(l_mat.data(), y.data(), d);
@@ -309,18 +316,23 @@ StatsStatus copula_pdf_t(ArrayRef<f64> u_col_major, usize n, usize d, ArrayRef<f
         }
         out[i] = exp(log_mv - log_unis);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_pdf_clayton(ArrayRef<f64> u_col_major, usize n, f64 alpha,
-                               MutArrayRef<f64> out) noexcept {
-    if (!(alpha > 0.0) || !is_finite(alpha) || mul_overflows(n, 2u) || u_col_major.size() < n * 2 ||
-        out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_pdf_clayton(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexcept {
+    if (!(alpha > 0.0) || !is_finite(alpha)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (u_mat.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u_mat.rows();
+    if (u_mat.cols() != 2u || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
-        const f64 u = u_col_major[i];
-        const f64 v = u_col_major[n + i];
+        const f64 u = u_mat(i, 0);
+        const f64 v = u_mat(i, 1);
         if (is_nan(u) || is_nan(v)) {
             out[i] = qnan();
             continue;
@@ -334,7 +346,6 @@ StatsStatus copula_pdf_clayton(ArrayRef<f64> u_col_major, usize n, f64 alpha,
         const f64 a_lu = -alpha * lu;
         const f64 a_lv = -alpha * lv;
         const f64 m = max(a_lu, a_lv);
-        // log(u^(-alpha) + v^(-alpha) - 1) = m + log(exp(a_lu - m) + exp(a_lv - m) - exp(-m))
         const f64 inner = exp(a_lu - m) + exp(a_lv - m) - exp(-m);
         if (!(inner > 0.0)) {
             out[i] = 0.0;
@@ -345,18 +356,23 @@ StatsStatus copula_pdf_clayton(ArrayRef<f64> u_col_major, usize n, f64 alpha,
             log1p(alpha) - (1.0 + alpha) * (lu + lv) - (2.0 + 1.0 / alpha) * log_t;
         out[i] = exp(log_pdf);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_cdf_clayton(ArrayRef<f64> u_col_major, usize n, f64 alpha,
-                               MutArrayRef<f64> out) noexcept {
-    if (!(alpha > 0.0) || !is_finite(alpha) || mul_overflows(n, 2u) || u_col_major.size() < n * 2 ||
-        out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_cdf_clayton(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexcept {
+    if (!(alpha > 0.0) || !is_finite(alpha)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (u_mat.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u_mat.rows();
+    if (u_mat.cols() != 2u || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
-        const f64 u = u_col_major[i];
-        const f64 v = u_col_major[n + i];
+        const f64 u = u_mat(i, 0);
+        const f64 v = u_mat(i, 1);
         if (is_nan(u) || is_nan(v)) {
             out[i] = qnan();
             continue;
@@ -383,18 +399,24 @@ StatsStatus copula_cdf_clayton(ArrayRef<f64> u_col_major, usize n, f64 alpha,
         }
         out[i] = exp(-(m + log(inner)) / alpha);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_pdf_frank(ArrayRef<f64> u_col_major, usize n, f64 alpha,
-                             MutArrayRef<f64> out) noexcept {
-    if (!is_finite(alpha) || mul_overflows(n, 2u) || u_col_major.size() < n * 2 || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_pdf_frank(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexcept {
+    if (!is_finite(alpha)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (u_mat.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u_mat.rows();
+    if (u_mat.cols() != 2u || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 em_a_m1 = expm1(-alpha); // exp(-alpha) - 1
     for (usize i = 0; i < n; ++i) {
-        const f64 u = u_col_major[i];
-        const f64 v = u_col_major[n + i];
+        const f64 u = u_mat(i, 0);
+        const f64 v = u_mat(i, 1);
         if (is_nan(u) || is_nan(v)) {
             out[i] = qnan();
             continue;
@@ -413,18 +435,24 @@ StatsStatus copula_pdf_frank(ArrayRef<f64> u_col_major, usize n, f64 alpha,
         const f64 denom = -em_a_m1 - em_au_m1 * em_av_m1;
         out[i] = -alpha * em_a_m1 * exp(-alpha * (u + v)) / (denom * denom);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_cdf_frank(ArrayRef<f64> u_col_major, usize n, f64 alpha,
-                             MutArrayRef<f64> out) noexcept {
-    if (!is_finite(alpha) || mul_overflows(n, 2u) || u_col_major.size() < n * 2 || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_cdf_frank(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexcept {
+    if (!is_finite(alpha)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (u_mat.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u_mat.rows();
+    if (u_mat.cols() != 2u || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 em_a_m1 = expm1(-alpha);
     for (usize i = 0; i < n; ++i) {
-        const f64 u = u_col_major[i];
-        const f64 v = u_col_major[n + i];
+        const f64 u = u_mat(i, 0);
+        const f64 v = u_mat(i, 1);
         if (is_nan(u) || is_nan(v)) {
             out[i] = qnan();
             continue;
@@ -448,18 +476,23 @@ StatsStatus copula_cdf_frank(ArrayRef<f64> u_col_major, usize n, f64 alpha,
         const f64 ratio = (expm1(-alpha * u) * expm1(-alpha * v)) / em_a_m1;
         out[i] = -log1p(ratio) / alpha;
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_pdf_gumbel(ArrayRef<f64> u_col_major, usize n, f64 alpha,
-                              MutArrayRef<f64> out) noexcept {
-    if (!(alpha >= 1.0) || !is_finite(alpha) || mul_overflows(n, 2u) ||
-        u_col_major.size() < n * 2 || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_pdf_gumbel(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexcept {
+    if (!(alpha >= 1.0) || !is_finite(alpha)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (u_mat.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u_mat.rows();
+    if (u_mat.cols() != 2u || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
-        const f64 u = u_col_major[i];
-        const f64 v = u_col_major[n + i];
+        const f64 u = u_mat(i, 0);
+        const f64 v = u_mat(i, 1);
         if (is_nan(u) || is_nan(v)) {
             out[i] = qnan();
             continue;
@@ -489,18 +522,23 @@ StatsStatus copula_pdf_gumbel(ArrayRef<f64> u_col_major, usize n, f64 alpha,
                             (1.0 / alpha - 2.0) * log_a + log((alpha - 1.0) + a_inv_a);
         out[i] = exp(log_pdf);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus copula_cdf_gumbel(ArrayRef<f64> u_col_major, usize n, f64 alpha,
-                              MutArrayRef<f64> out) noexcept {
-    if (!(alpha >= 1.0) || !is_finite(alpha) || mul_overflows(n, 2u) ||
-        u_col_major.size() < n * 2 || out.size() < n) {
-        return StatsStatus::kInvalidArgument;
+Error copula_cdf_gumbel(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexcept {
+    if (!(alpha >= 1.0) || !is_finite(alpha)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (u_mat.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = u_mat.rows();
+    if (u_mat.cols() != 2u || out.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
-        const f64 u = u_col_major[i];
-        const f64 v = u_col_major[n + i];
+        const f64 u = u_mat(i, 0);
+        const f64 v = u_mat(i, 1);
         if (is_nan(u) || is_nan(v)) {
             out[i] = qnan();
             continue;
@@ -527,7 +565,7 @@ StatsStatus copula_cdf_gumbel(ArrayRef<f64> u_col_major, usize n, f64 alpha,
         const f64 s = pow(lu / m, alpha) + pow(lv / m, alpha);
         out[i] = exp(-m * pow(s, 1.0 / alpha));
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::stats

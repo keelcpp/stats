@@ -201,15 +201,17 @@ f64 iqr(ArrayRef<f64> x, Allocator* alloc) {
     return quantile(x, 0.75, alloc) - quantile(x, 0.25, alloc);
 }
 
-void zscore(ArrayRef<f64> x, MutArrayRef<f64> out, bool population) noexcept {
-    const usize n = min(x.size(), out.size());
-    if (n == 0) return;
-    const f64 m = mean(ArrayRef<f64>(x.data(), n));
-    const f64 s = stddev(ArrayRef<f64>(x.data(), n), population);
+Error zscore(ArrayRef<f64> x, bool population, MutArrayRef<f64> out) noexcept {
+    const usize n = x.size();
+    if (out.size() < n) return Error{ErrorCode::InvalidArgument};
+    if (n == 0) return Error::ok();
+    const f64 m = mean(x);
+    const f64 s = stddev(x, population);
     const f64 denom = (s == 0.0) ? 1.0 : s;
     for (usize i = 0; i < n; ++i) {
         out[i] = (x[i] - m) / denom;
     }
+    return Error::ok();
 }
 
 } // namespace keel::stats

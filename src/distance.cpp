@@ -25,9 +25,9 @@ inline bool safe_npairs(usize n, usize& out_pairs) noexcept {
     return true;
 }
 
-inline void read_row(ArrayRef<f64> x_col, usize rows, usize cols, usize r,
-                     MutArrayRef<f64> out) noexcept {
-    for (usize c = 0; c < cols; ++c) out[c] = x_col[c * rows + r];
+inline void read_row(MatRef<f64> x, usize r, MutArrayRef<f64> out) noexcept {
+    const usize cols = x.cols();
+    for (usize c = 0; c < cols; ++c) out[c] = x(r, c);
 }
 
 bool invert_small(MutArrayRef<f64> a_row_major, usize d, Allocator* alloc) {
@@ -77,18 +77,19 @@ bool invert_small(MutArrayRef<f64> a_row_major, usize d, Allocator* alloc) {
     return true;
 }
 
-void data_cov(ArrayRef<f64> x_col, usize rows, usize cols, MutArrayRef<f64> cov_row_major,
-              Allocator* alloc) {
+void data_cov(MatRef<f64> x, MutArrayRef<f64> cov_row_major, Allocator* alloc) {
+    const usize rows = x.rows();
+    const usize cols = x.cols();
     Array<f64> mu(cols, 0.0, alloc);
     for (usize c = 0; c < cols; ++c) {
         f64 s = 0.0;
-        for (usize r = 0; r < rows; ++r) s += x_col[c * rows + r];
+        for (usize r = 0; r < rows; ++r) s += x(r, c);
         mu[c] = s / as<f64>(rows);
     }
     for (usize i = 0; i < cols * cols; ++i) cov_row_major[i] = 0.0;
     Array<f64> dev(cols, 0.0, alloc);
     for (usize r = 0; r < rows; ++r) {
-        for (usize c = 0; c < cols; ++c) dev[c] = x_col[c * rows + r] - mu[c];
+        for (usize c = 0; c < cols; ++c) dev[c] = x(r, c) - mu[c];
         for (usize a = 0; a < cols; ++a) {
             for (usize b = 0; b < cols; ++b) {
                 cov_row_major[a * cols + b] += dev[a] * dev[b];
@@ -99,14 +100,16 @@ void data_cov(ArrayRef<f64> x_col, usize rows, usize cols, MutArrayRef<f64> cov_
     for (usize i = 0; i < cols * cols; ++i) cov_row_major[i] *= inv_dof;
 }
 
-void col_std(ArrayRef<f64> x_col, usize rows, usize cols, MutArrayRef<f64> sd_out) noexcept {
+void col_std(MatRef<f64> x, MutArrayRef<f64> sd_out) noexcept {
+    const usize rows = x.rows();
+    const usize cols = x.cols();
     for (usize c = 0; c < cols; ++c) {
         f64 mu = 0.0;
-        for (usize r = 0; r < rows; ++r) mu += x_col[c * rows + r];
+        for (usize r = 0; r < rows; ++r) mu += x(r, c);
         mu /= as<f64>(rows);
         f64 ss = 0.0;
         for (usize r = 0; r < rows; ++r) {
-            const f64 d = x_col[c * rows + r] - mu;
+            const f64 d = x(r, c) - mu;
             ss += d * d;
         }
         sd_out[c] = (rows > 1u) ? keel::sqrt(ss / as<f64>(rows - 1u)) : 0.0;
@@ -136,11 +139,12 @@ void tiedrank_row(ArrayRef<f64> v, MutArrayRef<f64> r_out, Allocator* alloc) {
     }
 }
 
-void tiedrank_rows(ArrayRef<f64> x_col, usize rows, usize cols, MutArrayRef<f64> r_row_major,
-                   Allocator* alloc) {
+void tiedrank_rows(MatRef<f64> x, MutArrayRef<f64> r_row_major, Allocator* alloc) {
+    const usize rows = x.rows();
+    const usize cols = x.cols();
     Array<f64> row(cols, 0.0, alloc);
     for (usize r = 0; r < rows; ++r) {
-        read_row(x_col, rows, cols, r, row.as_mut_ref());
+        read_row(x, r, row.as_mut_ref());
         tiedrank_row(row.as_ref(), MutArrayRef<f64>(r_row_major.data() + r * cols, cols), alloc);
     }
 }
@@ -197,7 +201,7 @@ inline f64 correlation_distance(ArrayRef<f64> x, ArrayRef<f64> y) noexcept {
 inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 p) noexcept {
     const usize d = x.size();
     switch (m) {
-        case DistanceMetric::kEuclidean: {
+        case DistanceMetric::Euclidean: {
             f64 scale = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 ad = keel::abs(x[k] - y[k]);
@@ -214,7 +218,7 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
             }
             return scale * keel::sqrt(s);
         }
-        case DistanceMetric::kSqEuclidean: {
+        case DistanceMetric::SqEuclidean: {
             f64 s = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 diff = x[k] - y[k];
@@ -222,12 +226,12 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
             }
             return s;
         }
-        case DistanceMetric::kCityblock: {
+        case DistanceMetric::Cityblock: {
             f64 s = 0.0;
             for (usize k = 0; k < d; ++k) s += keel::abs(x[k] - y[k]);
             return s;
         }
-        case DistanceMetric::kChebychev: {
+        case DistanceMetric::Chebychev: {
             f64 mx = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 diff = keel::abs(x[k] - y[k]);
@@ -236,7 +240,7 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
             }
             return mx;
         }
-        case DistanceMetric::kMinkowski: {
+        case DistanceMetric::Minkowski: {
             f64 scale = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 ad = keel::abs(x[k] - y[k]);
@@ -250,7 +254,7 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
             for (usize k = 0; k < d; ++k) s += keel::pow(keel::abs(x[k] - y[k]) * inv_s, p);
             return scale * keel::pow(s, 1.0 / p);
         }
-        case DistanceMetric::kCosine: {
+        case DistanceMetric::Cosine: {
             f64 xy = 0.0, xx = 0.0, yy = 0.0;
             for (usize k = 0; k < d; ++k) {
                 xy += x[k] * y[k];
@@ -262,9 +266,9 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
             const f64 dist = 1.0 - xy / denom;
             return is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
         }
-        case DistanceMetric::kCorrelation:
+        case DistanceMetric::Correlation:
             return correlation_distance(x, y);
-        case DistanceMetric::kHamming: {
+        case DistanceMetric::Hamming: {
             if (d == 0u) return 0.0;
             usize diff = 0u;
             for (usize k = 0; k < d; ++k) {
@@ -272,7 +276,7 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
             }
             return as<f64>(diff) / as<f64>(d);
         }
-        case DistanceMetric::kJaccard: {
+        case DistanceMetric::Jaccard: {
             usize diff = 0u;
             usize considered = 0u;
             for (usize k = 0; k < d; ++k) {
@@ -286,9 +290,9 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
             return (considered > 0u) ? (as<f64>(diff) / as<f64>(considered))
                                      : Limits<f64>::quiet_nan();
         }
-        case DistanceMetric::kMahalanobis:
-        case DistanceMetric::kSeuclidean:
-        case DistanceMetric::kSpearman:
+        case DistanceMetric::Mahalanobis:
+        case DistanceMetric::Seuclidean:
+        case DistanceMetric::Spearman:
             break;
     }
     return 0.0;
@@ -296,80 +300,80 @@ inline f64 row_distance(ArrayRef<f64> x, ArrayRef<f64> y, DistanceMetric m, f64 
 
 } // namespace
 
-StatsStatus pdist(ArrayRef<f64> x_col_major, usize rows, usize cols, DistanceMetric metric,
-                  f64 minkowski_p, ArrayRef<f64> extra_param, MutArrayRef<f64> out,
-                  Allocator* alloc) {
-    if (mul_overflows(rows, cols) || x_col_major.size() < rows * cols) {
-        return StatsStatus::kInvalidArgument;
+Error pdist(MatRef<f64> x, DistanceMetric metric, f64 minkowski_p, ArrayRef<f64> extra_param,
+            MutArrayRef<f64> out, Allocator* alloc) {
+    if (metric == DistanceMetric::Minkowski && !(minkowski_p > 0.0)) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (metric == DistanceMetric::kMinkowski && !(minkowski_p > 0.0)) {
-        return StatsStatus::kInvalidArgument;
-    }
-    if (rows < 2u) return StatsStatus::kOk;
+    const usize rows = x.rows();
+    const usize cols = x.cols();
+    if (rows < 2u) return Error::ok();
     usize npairs = 0u;
-    if (!safe_npairs(rows, npairs) || out.size() < npairs) return StatsStatus::kInvalidArgument;
+    if (!safe_npairs(rows, npairs) || out.size() < npairs) {
+        return Error{ErrorCode::InvalidArgument};
+    }
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> xi(cols, 0.0, scratch.allocator());
     Array<f64> xj(cols, 0.0, scratch.allocator());
 
-    if (metric == DistanceMetric::kMahalanobis) {
-        if (mul_overflows(cols, cols)) return StatsStatus::kInvalidArgument;
+    if (metric == DistanceMetric::Mahalanobis) {
+        if (mul_overflows(cols, cols)) return Error{ErrorCode::InvalidArgument};
         Array<f64> cinv(cols * cols, 0.0, scratch.allocator());
         if (!extra_param.empty()) {
-            if (extra_param.size() < cols * cols) return StatsStatus::kInvalidArgument;
+            if (extra_param.size() < cols * cols) return Error{ErrorCode::InvalidArgument};
             for (usize r = 0; r < cols; ++r) {
                 for (usize c = 0; c < cols; ++c) {
                     cinv[r * cols + c] = extra_param[c * cols + r];
                 }
             }
         } else {
-            data_cov(x_col_major, rows, cols, cinv.as_mut_ref(), scratch.allocator());
+            data_cov(x, cinv.as_mut_ref(), scratch.allocator());
         }
         if (!invert_small(cinv.as_mut_ref(), cols, scratch.allocator())) {
-            return StatsStatus::kSingularMatrix;
+            return Error{ErrorCode::Singular};
         }
         Array<f64> diff(cols, 0.0, scratch.allocator());
         usize idx = 0u;
         for (usize i = 0; i < rows; ++i) {
-            read_row(x_col_major, rows, cols, i, xi.as_mut_ref());
+            read_row(x, i, xi.as_mut_ref());
             for (usize j = i + 1u; j < rows; ++j) {
-                read_row(x_col_major, rows, cols, j, xj.as_mut_ref());
+                read_row(x, j, xj.as_mut_ref());
                 out[idx++] = mahal_distance(xi.as_ref(), xj.as_ref(), cinv.as_ref(), diff.as_mut_ref());
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
-    if (metric == DistanceMetric::kSeuclidean) {
+    if (metric == DistanceMetric::Seuclidean) {
         Array<f64> inv_scale(cols, 0.0, scratch.allocator());
         if (!extra_param.empty()) {
-            if (extra_param.size() != cols) return StatsStatus::kInvalidArgument;
+            if (extra_param.size() != cols) return Error{ErrorCode::InvalidArgument};
             for (usize k = 0; k < cols; ++k) {
-                if (!(extra_param[k] > 0.0)) return StatsStatus::kInvalidArgument;
+                if (!(extra_param[k] > 0.0)) return Error{ErrorCode::InvalidArgument};
                 inv_scale[k] = 1.0 / extra_param[k];
             }
         } else {
             Array<f64> sd(cols, 0.0, scratch.allocator());
-            col_std(x_col_major, rows, cols, sd.as_mut_ref());
+            col_std(x, sd.as_mut_ref());
             for (usize k = 0; k < cols; ++k) {
                 inv_scale[k] = (sd[k] > 0.0) ? (1.0 / sd[k]) : Limits<f64>::quiet_nan();
             }
         }
         usize idx = 0u;
         for (usize i = 0; i < rows; ++i) {
-            read_row(x_col_major, rows, cols, i, xi.as_mut_ref());
+            read_row(x, i, xi.as_mut_ref());
             for (usize j = i + 1u; j < rows; ++j) {
-                read_row(x_col_major, rows, cols, j, xj.as_mut_ref());
+                read_row(x, j, xj.as_mut_ref());
                 out[idx++] = seuclidean_distance(xi.as_ref(), xj.as_ref(), inv_scale.as_ref());
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
-    if (metric == DistanceMetric::kSpearman) {
+    if (metric == DistanceMetric::Spearman) {
         Array<f64> r_mat(rows * cols, 0.0, scratch.allocator());
-        tiedrank_rows(x_col_major, rows, cols, r_mat.as_mut_ref(), scratch.allocator());
+        tiedrank_rows(x, r_mat.as_mut_ref(), scratch.allocator());
         usize idx = 0u;
         for (usize i = 0; i < rows; ++i) {
             const ArrayRef<f64> ri(r_mat.data() + i * cols, cols);
@@ -378,14 +382,14 @@ StatsStatus pdist(ArrayRef<f64> x_col_major, usize rows, usize cols, DistanceMet
                 out[idx++] = correlation_distance(ri, rj);
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
-    if (metric == DistanceMetric::kCosine) {
+    if (metric == DistanceMetric::Cosine) {
         Array<f64> norm_rows(rows * cols, 0.0, scratch.allocator());
         Array<u8> valid(rows, u8{0}, scratch.allocator());
         for (usize i = 0; i < rows; ++i) {
-            read_row(x_col_major, rows, cols, i, xi.as_mut_ref());
+            read_row(x, i, xi.as_mut_ref());
             f64 scale = 0.0;
             bool has_nan = false;
             for (usize k = 0; k < cols; ++k) {
@@ -425,111 +429,111 @@ StatsStatus pdist(ArrayRef<f64> x_col_major, usize rows, usize cols, DistanceMet
                 out[idx++] = is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
     usize idx = 0u;
     for (usize i = 0; i < rows; ++i) {
-        read_row(x_col_major, rows, cols, i, xi.as_mut_ref());
+        read_row(x, i, xi.as_mut_ref());
         for (usize j = i + 1u; j < rows; ++j) {
-            read_row(x_col_major, rows, cols, j, xj.as_mut_ref());
+            read_row(x, j, xj.as_mut_ref());
             out[idx++] = row_distance(xi.as_ref(), xj.as_ref(), metric, minkowski_p);
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus pdist2(ArrayRef<f64> x_col_major, usize mx, ArrayRef<f64> y_col_major, usize my,
-                   usize cols, DistanceMetric metric, f64 minkowski_p, ArrayRef<f64> extra_param,
-                   MutArrayRef<f64> out_col_major, Allocator* alloc) {
-    if (mul_overflows(mx, cols) || mul_overflows(my, cols) || mul_overflows(mx, my) ||
-        x_col_major.size() < mx * cols || y_col_major.size() < my * cols ||
-        out_col_major.size() < mx * my) {
-        return StatsStatus::kInvalidArgument;
+Error pdist2(MatRef<f64> x, MatRef<f64> y, DistanceMetric metric, f64 minkowski_p,
+             ArrayRef<f64> extra_param, MutMatRef<f64> out, Allocator* alloc) {
+    if (metric == DistanceMetric::Minkowski && !(minkowski_p > 0.0)) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (metric == DistanceMetric::kMinkowski && !(minkowski_p > 0.0)) {
-        return StatsStatus::kInvalidArgument;
+    if (x.empty() || y.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
     }
-    if (mx == 0u || my == 0u) return StatsStatus::kOk;
+    const usize mx = x.rows();
+    const usize my = y.rows();
+    const usize cols = x.cols();
+    if (y.cols() != cols || out.rows() != mx || out.cols() != my) {
+        return Error{ErrorCode::InvalidArgument};
+    }
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> xi(cols, 0.0, scratch.allocator());
     Array<f64> yj(cols, 0.0, scratch.allocator());
 
-    if (metric == DistanceMetric::kMahalanobis) {
-        if (mul_overflows(cols, cols)) return StatsStatus::kInvalidArgument;
+    if (metric == DistanceMetric::Mahalanobis) {
+        if (mul_overflows(cols, cols)) return Error{ErrorCode::InvalidArgument};
         Array<f64> cinv(cols * cols, 0.0, scratch.allocator());
         if (!extra_param.empty()) {
-            if (extra_param.size() < cols * cols) return StatsStatus::kInvalidArgument;
+            if (extra_param.size() < cols * cols) return Error{ErrorCode::InvalidArgument};
             for (usize r = 0; r < cols; ++r) {
                 for (usize c = 0; c < cols; ++c) {
                     cinv[r * cols + c] = extra_param[c * cols + r];
                 }
             }
         } else {
-            data_cov(x_col_major, mx, cols, cinv.as_mut_ref(), scratch.allocator());
+            data_cov(x, cinv.as_mut_ref(), scratch.allocator());
         }
         if (!invert_small(cinv.as_mut_ref(), cols, scratch.allocator())) {
-            return StatsStatus::kSingularMatrix;
+            return Error{ErrorCode::Singular};
         }
         Array<f64> diff(cols, 0.0, scratch.allocator());
         for (usize j = 0; j < my; ++j) {
-            read_row(y_col_major, my, cols, j, yj.as_mut_ref());
+            read_row(y, j, yj.as_mut_ref());
             for (usize i = 0; i < mx; ++i) {
-                read_row(x_col_major, mx, cols, i, xi.as_mut_ref());
-                out_col_major[j * mx + i] =
-                    mahal_distance(xi.as_ref(), yj.as_ref(), cinv.as_ref(), diff.as_mut_ref());
+                read_row(x, i, xi.as_mut_ref());
+                out(i, j) = mahal_distance(xi.as_ref(), yj.as_ref(), cinv.as_ref(), diff.as_mut_ref());
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
-    if (metric == DistanceMetric::kSeuclidean) {
+    if (metric == DistanceMetric::Seuclidean) {
         Array<f64> inv_scale(cols, 0.0, scratch.allocator());
         if (!extra_param.empty()) {
-            if (extra_param.size() != cols) return StatsStatus::kInvalidArgument;
+            if (extra_param.size() != cols) return Error{ErrorCode::InvalidArgument};
             for (usize k = 0; k < cols; ++k) {
-                if (!(extra_param[k] > 0.0)) return StatsStatus::kInvalidArgument;
+                if (!(extra_param[k] > 0.0)) return Error{ErrorCode::InvalidArgument};
                 inv_scale[k] = 1.0 / extra_param[k];
             }
         } else {
             Array<f64> sd(cols, 0.0, scratch.allocator());
-            col_std(x_col_major, mx, cols, sd.as_mut_ref());
+            col_std(x, sd.as_mut_ref());
             for (usize k = 0; k < cols; ++k) {
                 inv_scale[k] = (sd[k] > 0.0) ? (1.0 / sd[k]) : Limits<f64>::quiet_nan();
             }
         }
         for (usize j = 0; j < my; ++j) {
-            read_row(y_col_major, my, cols, j, yj.as_mut_ref());
+            read_row(y, j, yj.as_mut_ref());
             for (usize i = 0; i < mx; ++i) {
-                read_row(x_col_major, mx, cols, i, xi.as_mut_ref());
-                out_col_major[j * mx + i] =
-                    seuclidean_distance(xi.as_ref(), yj.as_ref(), inv_scale.as_ref());
+                read_row(x, i, xi.as_mut_ref());
+                out(i, j) = seuclidean_distance(xi.as_ref(), yj.as_ref(), inv_scale.as_ref());
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
-    if (metric == DistanceMetric::kSpearman) {
+    if (metric == DistanceMetric::Spearman) {
         Array<f64> rx(mx * cols, 0.0, scratch.allocator());
         Array<f64> ry(my * cols, 0.0, scratch.allocator());
-        tiedrank_rows(x_col_major, mx, cols, rx.as_mut_ref(), scratch.allocator());
-        tiedrank_rows(y_col_major, my, cols, ry.as_mut_ref(), scratch.allocator());
+        tiedrank_rows(x, rx.as_mut_ref(), scratch.allocator());
+        tiedrank_rows(y, ry.as_mut_ref(), scratch.allocator());
         for (usize j = 0; j < my; ++j) {
             const ArrayRef<f64> rj(ry.data() + j * cols, cols);
             for (usize i = 0; i < mx; ++i) {
                 const ArrayRef<f64> ri(rx.data() + i * cols, cols);
-                out_col_major[j * mx + i] = correlation_distance(ri, rj);
+                out(i, j) = correlation_distance(ri, rj);
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
-    if (metric == DistanceMetric::kCosine) {
+    if (metric == DistanceMetric::Cosine) {
         Array<f64> norm_x(mx * cols, 0.0, scratch.allocator());
         Array<u8> valid_x(mx, u8{0}, scratch.allocator());
         for (usize i = 0; i < mx; ++i) {
-            read_row(x_col_major, mx, cols, i, xi.as_mut_ref());
+            read_row(x, i, xi.as_mut_ref());
             f64 scale = 0.0;
             bool has_nan = false;
             for (usize k = 0; k < cols; ++k) {
@@ -557,7 +561,7 @@ StatsStatus pdist2(ArrayRef<f64> x_col_major, usize mx, ArrayRef<f64> y_col_majo
         Array<f64> norm_y(my * cols, 0.0, scratch.allocator());
         Array<u8> valid_y(my, u8{0}, scratch.allocator());
         for (usize j = 0; j < my; ++j) {
-            read_row(y_col_major, my, cols, j, yj.as_mut_ref());
+            read_row(y, j, yj.as_mut_ref());
             f64 scale = 0.0;
             bool has_nan = false;
             for (usize k = 0; k < cols; ++k) {
@@ -586,88 +590,88 @@ StatsStatus pdist2(ArrayRef<f64> x_col_major, usize mx, ArrayRef<f64> y_col_majo
             const f64* uj = norm_y.data() + j * cols;
             for (usize i = 0; i < mx; ++i) {
                 if (!valid_x[i] || !valid_y[j]) {
-                    out_col_major[j * mx + i] = Limits<f64>::quiet_nan();
+                    out(i, j) = Limits<f64>::quiet_nan();
                     continue;
                 }
                 const f64* ui = norm_x.data() + i * cols;
                 f64 dot = 0.0;
                 for (usize k = 0; k < cols; ++k) dot += ui[k] * uj[k];
                 const f64 dist = 1.0 - dot;
-                out_col_major[j * mx + i] = is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
+                out(i, j) = is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
             }
         }
-        return StatsStatus::kOk;
+        return Error::ok();
     }
 
     for (usize j = 0; j < my; ++j) {
-        read_row(y_col_major, my, cols, j, yj.as_mut_ref());
+        read_row(y, j, yj.as_mut_ref());
         for (usize i = 0; i < mx; ++i) {
-            read_row(x_col_major, mx, cols, i, xi.as_mut_ref());
-            out_col_major[j * mx + i] = row_distance(xi.as_ref(), yj.as_ref(), metric, minkowski_p);
+            read_row(x, i, xi.as_mut_ref());
+            out(i, j) = row_distance(xi.as_ref(), yj.as_ref(), metric, minkowski_p);
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus squareform_to_matrix(ArrayRef<f64> condensed, usize n,
-                                 MutArrayRef<f64> out_col_major) noexcept {
+Error squareform_to_matrix(ArrayRef<f64> condensed, MutMatRef<f64> out) noexcept {
+    if (out.rows() != out.cols()) return Error{ErrorCode::InvalidArgument};
+    const usize n = out.rows();
     usize npairs = 0u;
-    if (!safe_npairs(n, npairs) || mul_overflows(n, n) || condensed.size() != npairs ||
-        out_col_major.size() < n * n) {
-        return StatsStatus::kInvalidArgument;
+    if (!safe_npairs(n, npairs) || condensed.size() != npairs) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    for (usize i = 0; i < n * n; ++i) out_col_major[i] = 0.0;
+    out.fill(0.0);
     usize k = 0u;
     for (usize i = 0; i < n; ++i) {
         for (usize j = i + 1u; j < n; ++j) {
             const f64 v = condensed[k++];
-            out_col_major[j * n + i] = v;
-            out_col_major[i * n + j] = v;
+            out(i, j) = v;
+            out(j, i) = v;
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus squareform_to_condensed(ArrayRef<f64> mat_col_major, usize n,
-                                    MutArrayRef<f64> out_condensed) noexcept {
+Error squareform_to_condensed(MatRef<f64> mat, MutArrayRef<f64> out_condensed) noexcept {
+    if (mat.rows() != mat.cols()) return Error{ErrorCode::InvalidArgument};
+    const usize n = mat.rows();
     usize npairs = 0u;
-    if (!safe_npairs(n, npairs) || mul_overflows(n, n) || mat_col_major.size() < n * n ||
-        out_condensed.size() < npairs) {
-        return StatsStatus::kInvalidArgument;
+    if (!safe_npairs(n, npairs) || out_condensed.size() < npairs) {
+        return Error{ErrorCode::InvalidArgument};
     }
     usize k = 0u;
     for (usize i = 0; i < n; ++i) {
         for (usize j = i + 1u; j < n; ++j) {
-            out_condensed[k++] = mat_col_major[j * n + i];
+            out_condensed[k++] = mat(i, j);
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus mahal_qr(ArrayRef<f64> y_col_major, usize my, ArrayRef<f64> x_col_major, usize mx,
-                     usize cols, MutArrayRef<f64> out_d2, Allocator* alloc) {
-    if (mx < 2u || mul_overflows(mx, cols) || mul_overflows(my, cols) || mul_overflows(cols, cols) ||
-        x_col_major.size() < mx * cols || y_col_major.size() < my * cols || out_d2.size() < my) {
-        return StatsStatus::kInvalidArgument;
+Error mahal_qr(MatRef<f64> y, MatRef<f64> x, MutArrayRef<f64> out_d2, Allocator* alloc) {
+    const usize mx = x.rows();
+    const usize cols = x.cols();
+    const usize my = y.rows();
+    if (mx < 2u || cols == 0u || mul_overflows(cols, cols)) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (my == 0u) return StatsStatus::kOk;
-    if (cols == 0u) {
-        for (usize r = 0; r < my; ++r) out_d2[r] = 0.0;
-        return StatsStatus::kOk;
+    if (y.empty()) return Error::ok();
+    if (y.cols() != cols || out_d2.size() < my) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> mu(cols, 0.0, scratch.allocator());
     for (usize c = 0; c < cols; ++c) {
         f64 s = 0.0;
-        for (usize r = 0; r < mx; ++r) s += x_col_major[c * mx + r];
+        for (usize r = 0; r < mx; ++r) s += x(r, c);
         mu[c] = s / as<f64>(mx);
     }
 
     Array<f64> xc(mx * cols, 0.0, scratch.allocator());
     for (usize c = 0; c < cols; ++c) {
         for (usize r = 0; r < mx; ++r) {
-            xc[r + c * mx] = x_col_major[c * mx + r] - mu[c];
+            xc[r + c * mx] = x(r, c) - mu[c];
         }
     }
 
@@ -704,7 +708,7 @@ StatsStatus mahal_qr(ArrayRef<f64> y_col_major, usize my, ArrayRef<f64> x_col_ma
     Array<f64> dy(cols, 0.0, scratch.allocator());
     Array<f64> z(cols, 0.0, scratch.allocator());
     for (usize r = 0; r < my; ++r) {
-        for (usize k = 0; k < cols; ++k) dy[k] = y_col_major[k * my + r] - mu[k];
+        for (usize k = 0; k < cols; ++k) dy[k] = y(r, k) - mu[k];
         for (usize k = 0; k < cols; ++k) z[k] = 0.0;
         for (usize i = 0; i < cols; ++i) {
             const f64 rii = r_mat[i + i * cols];
@@ -717,7 +721,7 @@ StatsStatus mahal_qr(ArrayRef<f64> y_col_major, usize my, ArrayRef<f64> x_col_ma
         for (usize k = 0; k < cols; ++k) m2 += z[k] * z[k];
         out_d2[r] = m2 * as<f64>(mx - 1u);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::stats

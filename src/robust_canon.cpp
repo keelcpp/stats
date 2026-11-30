@@ -92,32 +92,32 @@ bool weighted_ls(const f64* x, usize n, usize p, const f64* y, const f64* w, f64
 f64 robust_weight_val(RobustWeight wt, f64 u) noexcept {
     const f64 a = abs(u);
     switch (wt) {
-    case RobustWeight::kAndrews: {
+    case RobustWeight::Andrews: {
         const f64 r = max(kSqrtEps, a);
         return (r < kPi) ? (sin(r) / r) : 0.0;
     }
-    case RobustWeight::kBisquare: {
+    case RobustWeight::Bisquare: {
         if (a >= 1.0) {
             return 0.0;
         }
         const f64 t = 1.0 - u * u;
         return t * t;
     }
-    case RobustWeight::kCauchy:
+    case RobustWeight::Cauchy:
         return 1.0 / (1.0 + u * u);
-    case RobustWeight::kFair:
+    case RobustWeight::Fair:
         return 1.0 / (1.0 + a);
-    case RobustWeight::kHuber:
+    case RobustWeight::Huber:
         return 1.0 / max(1.0, a);
-    case RobustWeight::kLogistic: {
+    case RobustWeight::Logistic: {
         const f64 r = max(kSqrtEps, a);
         return tanh(r) / r;
     }
-    case RobustWeight::kOls:
+    case RobustWeight::Ols:
         return 1.0;
-    case RobustWeight::kTalwar:
+    case RobustWeight::Talwar:
         return (a < 1.0) ? 1.0 : 0.0;
-    case RobustWeight::kWelsch:
+    case RobustWeight::Welsch:
         return exp(-(u * u));
     }
     return 1.0;
@@ -394,62 +394,63 @@ f64 normal_range_cdf(f64 w, usize k) noexcept {
 
 f64 robust_default_tune(RobustWeight wt) noexcept {
     switch (wt) {
-    case RobustWeight::kAndrews:
+    case RobustWeight::Andrews:
         return 1.339;
-    case RobustWeight::kBisquare:
+    case RobustWeight::Bisquare:
         return 4.685;
-    case RobustWeight::kCauchy:
+    case RobustWeight::Cauchy:
         return 2.385;
-    case RobustWeight::kFair:
+    case RobustWeight::Fair:
         return 1.400;
-    case RobustWeight::kHuber:
+    case RobustWeight::Huber:
         return 1.345;
-    case RobustWeight::kLogistic:
+    case RobustWeight::Logistic:
         return 1.205;
-    case RobustWeight::kOls:
+    case RobustWeight::Ols:
         return 1.0;
-    case RobustWeight::kTalwar:
+    case RobustWeight::Talwar:
         return 2.795;
-    case RobustWeight::kWelsch:
+    case RobustWeight::Welsch:
         return 2.985;
     }
     return 1.0;
 }
 
-StatsStatus robustfit(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64> y,
-                      RobustWeight weight, f64 tune, MutArrayRef<f64> out_beta, f64& out_s,
-                      Allocator* alloc) {
-    if (p == 0 || n <= p || (n > Limits<usize>::kMax / p) || x_col_major.size() < n * p ||
-        y.size() < n || out_beta.size() < p) {
-        return StatsStatus::kInvalidArgument;
+Result<f64> robustfit(MatRef<f64> x, ArrayRef<f64> y, RobustWeight weight, f64 tune,
+                      MutArrayRef<f64> out_beta, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize p = x.cols();
+    if (p == 0 || n <= p || y.size() < n || out_beta.size() < p) {
+        return Error{ErrorCode::InvalidArgument};
     }
     if (is_nan(tune)) {
         tune = robust_default_tune(weight);
     }
     if (!(tune > 0.0) || !is_finite(tune)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
         if (!is_finite(y[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
     }
-    for (usize i = 0; i < n * p; ++i) {
-        if (!is_finite(x_col_major[i])) {
-            return StatsStatus::kInvalidArgument;
+    const ArrayRef<f64> x_flat = x.flat();
+    for (usize i = 0; i < x_flat.size(); ++i) {
+        if (!is_finite(x_flat[i])) {
+            return Error{ErrorCode::InvalidArgument};
         }
     }
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> h(scratch.allocator());
-    compute_leverage(x_col_major.data(), n, p, h, scratch.allocator());
+    compute_leverage(x.data(), n, p, h, scratch.allocator());
 
     Array<f64> adj(n, 0.0, scratch.allocator());
     for (usize i = 0; i < n; ++i) {
         adj[i] = 1.0 / sqrt(1.0 - h[i]);
     }
 
-    f64 tiny_s = 1e-6 * sample_std_vec(y);
+    f64 tiny_s = 1e-6 * sample_std_vec(y.slice(0, n));
     if (!(tiny_s > 0.0)) {
         tiny_s = 1.0;
     }
@@ -457,9 +458,8 @@ StatsStatus robustfit(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
     Array<f64> w(n, 1.0, scratch.allocator());
     Array<f64> beta(p, 0.0, scratch.allocator());
     Array<f64> beta_prev(p, 0.0, scratch.allocator());
-    if (!weighted_ls(x_col_major.data(), n, p, y.data(), w.data(), beta.data(),
-                     scratch.allocator())) {
-        return StatsStatus::kSingularMatrix;
+    if (!weighted_ls(x.data(), n, p, y.data(), w.data(), beta.data(), scratch.allocator())) {
+        return Error{ErrorCode::Singular};
     }
 
     Array<f64> r(n, 0.0, scratch.allocator());
@@ -469,7 +469,7 @@ StatsStatus robustfit(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
         for (usize i = 0; i < n; ++i) {
             f64 pred = 0.0;
             for (usize j = 0; j < p; ++j) {
-                pred += x_col_major[j * n + i] * beta[j];
+                pred += x(i, j) * beta[j];
             }
             r[i] = y[i] - pred;
             radj[i] = r[i] * adj[i];
@@ -480,8 +480,7 @@ StatsStatus robustfit(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
             w[i] = robust_weight_val(weight, radj[i] / denom);
         }
         copy_n(beta_prev.data(), beta.data(), p);
-        if (!weighted_ls(x_col_major.data(), n, p, y.data(), w.data(), beta.data(),
-                         scratch.allocator())) {
+        if (!weighted_ls(x.data(), n, p, y.data(), w.data(), beta.data(), scratch.allocator())) {
             copy_n(beta.data(), beta_prev.data(), p);
             break;
         }
@@ -498,20 +497,21 @@ StatsStatus robustfit(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
     }
 
     copy_n(out_beta.data(), beta.data(), p);
-    out_s = s;
-    return StatsStatus::kOk;
+    return s;
 }
 
-StatsStatus robustcov(ArrayRef<f64> x_col_major, usize n, usize d,
-                      MutArrayRef<f64> out_sigma_col_major, MutArrayRef<f64> out_mu,
-                      Allocator* alloc) {
-    if (d == 0 || n <= d + 1 || (n > Limits<usize>::kMax / d) || (d > Limits<usize>::kMax / d) ||
-        x_col_major.size() < n * d || out_sigma_col_major.size() < d * d || out_mu.size() < d) {
-        return StatsStatus::kInvalidArgument;
+Error robustcov(MatRef<f64> x, MutMatRef<f64> out_sigma, MutArrayRef<f64> out_mu,
+                Allocator* alloc) {
+    const usize n = x.rows();
+    const usize d = x.cols();
+    if (d == 0 || n <= d + 1 || (d > Limits<usize>::kMax / d) || out_sigma.rows() != d ||
+        out_sigma.cols() != d || out_mu.size() < d) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    for (usize i = 0; i < n * d; ++i) {
-        if (!is_finite(x_col_major[i])) {
-            return StatsStatus::kInvalidArgument;
+    const ArrayRef<f64> x_flat = x.flat();
+    for (usize i = 0; i < x_flat.size(); ++i) {
+        if (!is_finite(x_flat[i])) {
+            return Error{ErrorCode::InvalidArgument};
         }
     }
 
@@ -524,7 +524,7 @@ StatsStatus robustcov(ArrayRef<f64> x_col_major, usize n, usize d,
     Array<f64> mu(scratch.allocator());
     Array<f64> cov(scratch.allocator());
     Array<f64> inv_c(scratch.allocator());
-    mean_cov_subset(x_col_major.data(), n, d, keep.as_ref(), mu, cov, scratch.allocator());
+    mean_cov_subset(x.data(), n, d, keep.as_ref(), mu, cov, scratch.allocator());
 
     const usize h = min<usize>(n, as<usize>(ceil(0.75 * as<f64>(n))));
     Array<usize> prev_keep(scratch.allocator());
@@ -538,7 +538,7 @@ StatsStatus robustcov(ArrayRef<f64> x_col_major, usize n, usize d,
         }
         for (usize i = 0; i < n; ++i) {
             for (usize j = 0; j < d; ++j) {
-                diff[j] = x_col_major[j * n + i] - mu[j];
+                diff[j] = x(i, j) - mu[j];
             }
             f64 md = 0.0;
             for (usize a = 0; a < d; ++a) {
@@ -561,7 +561,7 @@ StatsStatus robustcov(ArrayRef<f64> x_col_major, usize n, usize d,
         }
         prev_keep.resize(h);
         copy_n(prev_keep.data(), new_keep.data(), h);
-        mean_cov_subset(x_col_major.data(), n, d, prev_keep.as_ref(), mu, cov, scratch.allocator());
+        mean_cov_subset(x.data(), n, d, prev_keep.as_ref(), mu, cov, scratch.allocator());
     }
 
     const f64 h_ratio = as<f64>(h) / as<f64>(n);
@@ -572,29 +572,31 @@ StatsStatus robustcov(ArrayRef<f64> x_col_major, usize n, usize d,
         cov[i] *= scale;
     }
 
-    // Transpose row-major cov to column-major output.
     for (usize i = 0; i < d; ++i) {
         for (usize j = 0; j < d; ++j) {
-            out_sigma_col_major[j * d + i] = cov[i * d + j];
+            out_sigma(i, j) = cov[i * d + j];
         }
     }
     copy_n(out_mu.data(), mu.data(), d);
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
 // Partial Correlation (partialcorri) & Canonical Correlation (canoncorr)
 // ============================================================================
 
-StatsStatus partialcorri(ArrayRef<f64> y_col_major, usize n, usize py, ArrayRef<f64> x_col_major,
-                         usize px, ArrayRef<f64> z_col_major, usize pz,
-                         MutArrayRef<f64> out_r_col_major, Allocator* alloc) {
-    if (y_col_major.size() < n * py || x_col_major.size() < n * px ||
-        (pz > 0 && z_col_major.size() < n * pz) || out_r_col_major.size() < py * px) {
-        return StatsStatus::kInvalidArgument;
+Error partialcorri(MatRef<f64> y, MatRef<f64> x, MatRef<f64> z, MutMatRef<f64> out_r,
+                   Allocator* alloc) {
+    if (y.empty() || x.empty()) {
+        return out_r.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
     }
-    if (px == 0 || py == 0) {
-        return StatsStatus::kOk;
+    const usize n = y.rows();
+    const usize py = y.cols();
+    const usize px = x.cols();
+    const usize pz = z.empty() ? 0u : z.cols();
+    if (x.rows() != n || (!z.empty() && z.rows() != n) || out_r.rows() != py ||
+        out_r.cols() != px) {
+        return Error{ErrorCode::InvalidArgument};
     }
     ArenaTemp scratch = get_scratch(alloc);
     const usize p_ctrl = 1u + (px > 0 ? px - 1u : 0u) + pz;
@@ -614,13 +616,13 @@ StatsStatus partialcorri(ArrayRef<f64> y_col_major, usize n, usize py, ArrayRef<
                 continue;
             }
             for (usize k = 0; k < n; ++k) {
-                c_mat[cidx * n + k] = x_col_major[jj * n + k];
+                c_mat[cidx * n + k] = x(k, jj);
             }
             ++cidx;
         }
         for (usize jz = 0; jz < pz; ++jz) {
             for (usize k = 0; k < n; ++k) {
-                c_mat[cidx * n + k] = z_col_major[jz * n + k];
+                c_mat[cidx * n + k] = z(k, jz);
             }
             ++cidx;
         }
@@ -635,27 +637,29 @@ StatsStatus partialcorri(ArrayRef<f64> y_col_major, usize n, usize py, ArrayRef<
             }
         }
 
-        residualise_col(c_mat.data(), n, p_ctrl, mm.data(), x_col_major.data() + j * n,
-                        x_res.data(), scratch.allocator());
+        residualise_col(c_mat.data(), n, p_ctrl, mm.data(), x.data() + j * n, x_res.data(),
+                        scratch.allocator());
         for (usize i = 0; i < py; ++i) {
-            residualise_col(c_mat.data(), n, p_ctrl, mm.data(), y_col_major.data() + i * n,
-                            y_res.data(), scratch.allocator());
-            out_r_col_major[j * py + i] = pearson_centered(y_res.data(), x_res.data(), n);
+            residualise_col(c_mat.data(), n, p_ctrl, mm.data(), y.data() + i * n, y_res.data(),
+                            scratch.allocator());
+            out_r(i, j) = pearson_centered(y_res.data(), x_res.data(), n);
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus canoncorr(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64> y_col_major,
-                      usize q, MutArrayRef<f64> out_a_col_major, MutArrayRef<f64> out_b_col_major,
-                      MutArrayRef<f64> out_r, Allocator* alloc) {
-    if (p == 0 || q == 0 || n < p + q || x_col_major.size() < n * p ||
-        y_col_major.size() < n * q) {
-        return StatsStatus::kInvalidArgument;
+Error canoncorr(MatRef<f64> x, MatRef<f64> y, MutMatRef<f64> out_a, MutMatRef<f64> out_b,
+                MutArrayRef<f64> out_r, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize p = x.cols();
+    const usize q = y.cols();
+    if (p == 0 || q == 0 || y.rows() != n || n < p + q) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const usize k = min(p, q);
-    if (out_a_col_major.size() < p * k || out_b_col_major.size() < q * k || out_r.size() < k) {
-        return StatsStatus::kInvalidArgument;
+    if (out_a.rows() != p || out_a.cols() != k || out_b.rows() != q || out_b.cols() != k ||
+        out_r.size() < k) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
@@ -664,21 +668,21 @@ StatsStatus canoncorr(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
     for (usize j = 0; j < p; ++j) {
         f64 m = 0.0;
         for (usize i = 0; i < n; ++i) {
-            m += x_col_major[j * n + i];
+            m += x(i, j);
         }
         m /= as<f64>(n);
         for (usize i = 0; i < n; ++i) {
-            xc[j * n + i] = x_col_major[j * n + i] - m;
+            xc[j * n + i] = x(i, j) - m;
         }
     }
     for (usize j = 0; j < q; ++j) {
         f64 m = 0.0;
         for (usize i = 0; i < n; ++i) {
-            m += y_col_major[j * n + i];
+            m += y(i, j);
         }
         m /= as<f64>(n);
         for (usize i = 0; i < n; ++i) {
-            yc[j * n + i] = y_col_major[j * n + i] - m;
+            yc[j * n + i] = y(i, j) - m;
         }
     }
 
@@ -686,8 +690,12 @@ StatsStatus canoncorr(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
     Array<f64> rx(n * p, 0.0, scratch.allocator());
     Array<f64> qy(n * n, 0.0, scratch.allocator());
     Array<f64> ry(n * q, 0.0, scratch.allocator());
-    linalg::qr_householder(xc.data(), n, p, qx.data(), rx.data(), scratch.allocator());
-    linalg::qr_householder(yc.data(), n, q, qy.data(), ry.data(), scratch.allocator());
+    (void)linalg::qr_householder(MatRef<f64>(xc.as_ref(), n, p),
+                                 MutMatRef<f64>(qx.as_mut_ref(), n, n),
+                                 MutMatRef<f64>(rx.as_mut_ref(), n, p), scratch.allocator());
+    (void)linalg::qr_householder(MatRef<f64>(yc.as_ref(), n, q),
+                                 MutMatRef<f64>(qy.as_mut_ref(), n, n),
+                                 MutMatRef<f64>(ry.as_mut_ref(), n, q), scratch.allocator());
 
     // M = QX(:, 0:p)' * QY(:, 0:q), size p x q col-major.
     Array<f64> m_mat(p * q, 0.0, scratch.allocator());
@@ -704,7 +712,9 @@ StatsStatus canoncorr(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
     Array<f64> u(p * p, 0.0, scratch.allocator());
     Array<f64> sval(k, 0.0, scratch.allocator());
     Array<f64> v(q * q, 0.0, scratch.allocator());
-    linalg::svd_full(m_mat.data(), p, q, u.data(), sval.data(), v.data(), scratch.allocator());
+    (void)linalg::svd_full(MatRef<f64>(m_mat.as_ref(), p, q), MutMatRef<f64>(u.as_mut_ref(), p, p),
+                           sval.as_mut_ref(), MutMatRef<f64>(v.as_mut_ref(), q, q),
+                           scratch.allocator());
 
     auto solve_upper = [](const f64* r_mat, usize r_rows, const f64* rhs, usize dim, usize cols,
                           f64* out_mat) noexcept {
@@ -720,21 +730,21 @@ StatsStatus canoncorr(ArrayRef<f64> x_col_major, usize n, usize p, ArrayRef<f64>
         }
     };
 
-    solve_upper(rx.data(), n, u.data(), p, k, out_a_col_major.data());
-    solve_upper(ry.data(), n, v.data(), q, k, out_b_col_major.data());
+    solve_upper(rx.data(), n, u.data(), p, k, out_a.data());
+    solve_upper(ry.data(), n, v.data(), q, k, out_b.data());
     // Scale canonical coefficients by sqrt(n - 1) so canonical variates U = Xc*A, V = Yc*B
     // have unit sample variance (cov(U) = I, cov(V) = I), matching reference canoncorr.
     const f64 scale = sqrt(as<f64>(n - 1));
     for (usize i = 0; i < p * k; ++i) {
-        out_a_col_major[i] *= scale;
+        out_a.data()[i] *= scale;
     }
     for (usize i = 0; i < q * k; ++i) {
-        out_b_col_major[i] *= scale;
+        out_b.data()[i] *= scale;
     }
     for (usize i = 0; i < k; ++i) {
         out_r[i] = min(1.0, max(0.0, sval[i]));
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
@@ -783,7 +793,6 @@ f64 studentized_range_cdf(f64 q, usize k, f64 df) noexcept {
     const f64 spread = 10.0 / sqrt(max(0.5, df));
     const f64 u_min = max(1e-7, 1.0 - spread);
     const f64 u_max = 1.0 + spread;
-    // Composite 4 panels on each side of the mode u = 1 for high accuracy at low df.
     f64 total = 0.0;
     const f64 step_lo = (1.0 - u_min) / 4.0;
     const f64 step_hi = (u_max - 1.0) / 4.0;
@@ -824,29 +833,29 @@ f64 studentized_range_inv(f64 p, usize k, f64 df) noexcept {
     return 0.5 * (lo + hi);
 }
 
-StatsStatus multcompare(ArrayRef<f64> means, ArrayRef<f64> counts, f64 s, f64 df, f64 alpha,
-                        McCorrection ctype, MutArrayRef<f64> out_col_major) noexcept {
+Error multcompare(ArrayRef<f64> means, ArrayRef<f64> counts, f64 s, f64 df, f64 alpha,
+                  McCorrection ctype, MutMatRef<f64> out) noexcept {
     const usize k = means.size();
     if (k < 2 || counts.size() < k || !(s >= 0.0) || !is_finite(s) || !(df > 0.0) ||
         !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < k; ++i) {
         if (!is_finite(means[i]) || !(counts[i] > 0.0) || !is_finite(counts[i])) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
     }
     const usize n_pairs = k * (k - 1) / 2;
-    if (out_col_major.size() < n_pairs * 6) {
-        return StatsStatus::kInvalidArgument;
+    if (out.rows() != n_pairs || out.cols() != 6u) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     f64 t_crit = 0.0;
-    if (ctype == McCorrection::kTukeyKramer) {
+    if (ctype == McCorrection::TukeyKramer) {
         t_crit = studentized_range_inv(1.0 - alpha, k, df) * kInvSqrt2;
     } else {
         const f64 alpha_eff =
-            (ctype == McCorrection::kBonferroni) ? (alpha / as<f64>(n_pairs)) : alpha;
+            (ctype == McCorrection::Bonferroni) ? (alpha / as<f64>(n_pairs)) : alpha;
         t_crit = t_inv(1.0 - 0.5 * alpha_eff, df);
     }
 
@@ -858,26 +867,26 @@ StatsStatus multcompare(ArrayRef<f64> means, ArrayRef<f64> counts, f64 s, f64 df
             const f64 half_ci = t_crit * se;
             const f64 t_stat = (se > 0.0) ? (diff / se) : 0.0;
             f64 p_val = 1.0;
-            if (ctype == McCorrection::kTukeyKramer) {
+            if (ctype == McCorrection::TukeyKramer) {
                 const f64 q_stat = abs(t_stat) * sqrt(2.0);
                 p_val = min(1.0, max(0.0, 1.0 - studentized_range_cdf(q_stat, k, df)));
             } else {
                 const f64 f_val = t_cdf(abs(t_stat), df);
                 p_val = min(1.0, max(0.0, 2.0 * (1.0 - f_val)));
-                if (ctype == McCorrection::kBonferroni) {
+                if (ctype == McCorrection::Bonferroni) {
                     p_val = min(1.0, p_val * as<f64>(n_pairs));
                 }
             }
-            out_col_major[0 * n_pairs + row] = as<f64>(i + 1);
-            out_col_major[1 * n_pairs + row] = as<f64>(j + 1);
-            out_col_major[2 * n_pairs + row] = diff - half_ci;
-            out_col_major[3 * n_pairs + row] = diff;
-            out_col_major[4 * n_pairs + row] = diff + half_ci;
-            out_col_major[5 * n_pairs + row] = p_val;
+            out(row, 0) = as<f64>(i);
+            out(row, 1) = as<f64>(j);
+            out(row, 2) = diff - half_ci;
+            out(row, 3) = diff;
+            out(row, 4) = diff + half_ci;
+            out(row, 5) = p_val;
             ++row;
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::stats

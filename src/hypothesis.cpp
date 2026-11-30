@@ -46,9 +46,9 @@ usize sample_mean_var(ArrayRef<f64> x, f64& mean_out, f64& var_out) noexcept {
 
 f64 tail_from_cdf(f64 cdf, TestTail tail) noexcept {
     switch (tail) {
-        case TestTail::kBoth: return 2.0 * min(cdf, 1.0 - cdf);
-        case TestTail::kRight: return 1.0 - cdf;
-        case TestTail::kLeft: return cdf;
+        case TestTail::Both: return 2.0 * min(cdf, 1.0 - cdf);
+        case TestTail::Right: return 1.0 - cdf;
+        case TestTail::Left: return cdf;
     }
     return 1.0;
 }
@@ -348,10 +348,9 @@ i64 lcm_i64(i64 a, i64 b) noexcept {
 
 } // namespace
 
-StatsStatus ttest_1sample(ArrayRef<f64> x, f64 m, f64 alpha, TestTail tail,
-                          TTestResult& out) noexcept {
+Result<TTestResult> ttest_1sample(ArrayRef<f64> x, f64 m, f64 alpha, TestTail tail) noexcept {
     if (is_nan(m)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
@@ -360,7 +359,7 @@ StatsStatus ttest_1sample(ArrayRef<f64> x, f64 m, f64 alpha, TestTail tail,
     f64 var_hat = 0.0;
     const usize n = sample_mean_var(x, mu_hat, var_hat);
     if (n < 2) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 sd = sqrt(var_hat);
     const f64 se = sd / sqrt(as<f64>(n));
@@ -373,31 +372,30 @@ StatsStatus ttest_1sample(ArrayRef<f64> x, f64 m, f64 alpha, TestTail tail,
     f64 chi = 0.0;
     const f64 inf_v = Limits<f64>::infinity();
     switch (tail) {
-        case TestTail::kBoth: {
+        case TestTail::Both: {
             const f64 tcrit = t_inv(1.0 - 0.5 * alpha, df);
             clo = mu_hat - tcrit * se;
             chi = mu_hat + tcrit * se;
             break;
         }
-        case TestTail::kRight: {
+        case TestTail::Right: {
             const f64 tc = t_inv(1.0 - alpha, df);
             clo = mu_hat - tc * se;
             chi = inf_v;
             break;
         }
-        case TestTail::kLeft: {
+        case TestTail::Left: {
             const f64 tc = t_inv(1.0 - alpha, df);
             clo = -inf_v;
             chi = mu_hat + tc * se;
             break;
         }
     }
-    out = TTestResult{h, p, clo, chi, t, df, sd};
-    return StatsStatus::kOk;
+    return TTestResult{h, p, clo, chi, t, df, sd};
 }
 
-StatsStatus ttest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
-                          bool equal_var, TTest2Result& out) noexcept {
+Result<TTest2Result> ttest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
+                                   bool equal_var) noexcept {
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
     }
@@ -405,7 +403,7 @@ StatsStatus ttest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail 
     const usize nx = sample_mean_var(x, mx, vx);
     const usize ny = sample_mean_var(y, my, vy);
     if (nx < 2 || ny < 2) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
 
     const f64 dnx = as<f64>(nx);
@@ -434,33 +432,32 @@ StatsStatus ttest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail 
     f64 chi = 0.0;
     const f64 inf_v = Limits<f64>::infinity();
     switch (tail) {
-        case TestTail::kBoth: {
+        case TestTail::Both: {
             const f64 tcrit = t_inv(1.0 - 0.5 * alpha, df);
             clo = diff - tcrit * se;
             chi = diff + tcrit * se;
             break;
         }
-        case TestTail::kRight: {
+        case TestTail::Right: {
             const f64 tc = t_inv(1.0 - alpha, df);
             clo = diff - tc * se;
             chi = inf_v;
             break;
         }
-        case TestTail::kLeft: {
+        case TestTail::Left: {
             const f64 tc = t_inv(1.0 - alpha, df);
             clo = -inf_v;
             chi = diff + tc * se;
             break;
         }
     }
-    out = TTest2Result{h, p, clo, chi, t, df, sqrt(vx), sqrt(vy), sd_pooled};
-    return StatsStatus::kOk;
+    return TTest2Result{h, p, clo, chi, t, df, sqrt(vx), sqrt(vy), sd_pooled};
 }
 
-StatsStatus ztest_1sample(ArrayRef<f64> x, f64 m, f64 sigma, f64 alpha, TestTail tail,
-                          ZTestResult& out) noexcept {
+Result<ZTestResult> ztest_1sample(ArrayRef<f64> x, f64 m, f64 sigma, f64 alpha,
+                                  TestTail tail) noexcept {
     if (!(sigma > 0.0) || is_nan(m)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
@@ -469,7 +466,7 @@ StatsStatus ztest_1sample(ArrayRef<f64> x, f64 m, f64 sigma, f64 alpha, TestTail
     f64 var_hat = 0.0;
     const usize n = sample_mean_var(x, mu_hat, var_hat);
     if (n == 0) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 se = sigma / sqrt(as<f64>(n));
     const f64 z = (mu_hat - m) / se;
@@ -479,33 +476,31 @@ StatsStatus ztest_1sample(ArrayRef<f64> x, f64 m, f64 sigma, f64 alpha, TestTail
     f64 chi = 0.0;
     const f64 inf_v = Limits<f64>::infinity();
     switch (tail) {
-        case TestTail::kBoth: {
+        case TestTail::Both: {
             const f64 zcrit = norm_inv(1.0 - 0.5 * alpha, 0.0, 1.0);
             clo = mu_hat - zcrit * se;
             chi = mu_hat + zcrit * se;
             break;
         }
-        case TestTail::kRight: {
+        case TestTail::Right: {
             const f64 zc = norm_inv(1.0 - alpha, 0.0, 1.0);
             clo = mu_hat - zc * se;
             chi = inf_v;
             break;
         }
-        case TestTail::kLeft: {
+        case TestTail::Left: {
             const f64 zc = norm_inv(1.0 - alpha, 0.0, 1.0);
             clo = -inf_v;
             chi = mu_hat + zc * se;
             break;
         }
     }
-    out = ZTestResult{h, p, clo, chi, z};
-    return StatsStatus::kOk;
+    return ZTestResult{h, p, clo, chi, z};
 }
 
-StatsStatus vartest_1sample(ArrayRef<f64> x, f64 v, f64 alpha, TestTail tail,
-                            VarTestResult& out) noexcept {
+Result<VarTestResult> vartest_1sample(ArrayRef<f64> x, f64 v, f64 alpha, TestTail tail) noexcept {
     if (!(v > 0.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
@@ -514,7 +509,7 @@ StatsStatus vartest_1sample(ArrayRef<f64> x, f64 v, f64 alpha, TestTail tail,
     f64 var_hat = 0.0;
     const usize n = sample_mean_var(x, mu_hat, var_hat);
     if (n < 2) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 df = as<f64>(n - 1);
     const f64 t_stat = df * var_hat / v;
@@ -524,32 +519,31 @@ StatsStatus vartest_1sample(ArrayRef<f64> x, f64 v, f64 alpha, TestTail tail,
     f64 ci_lo = 0.0;
     f64 ci_hi = inf_v;
     switch (tail) {
-        case TestTail::kBoth: {
+        case TestTail::Both: {
             const f64 chi_lo = chi2_inv(0.5 * alpha, df);
             const f64 chi_hi = chi2_inv(1.0 - 0.5 * alpha, df);
             ci_lo = (chi_hi > 0.0) ? (df * var_hat / chi_hi) : 0.0;
             ci_hi = (chi_lo > 0.0) ? (df * var_hat / chi_lo) : inf_v;
             break;
         }
-        case TestTail::kRight: {
+        case TestTail::Right: {
             const f64 chi_hi = chi2_inv(1.0 - alpha, df);
             ci_lo = (chi_hi > 0.0) ? (df * var_hat / chi_hi) : 0.0;
             ci_hi = inf_v;
             break;
         }
-        case TestTail::kLeft: {
+        case TestTail::Left: {
             const f64 chi_lo = chi2_inv(alpha, df);
             ci_lo = 0.0;
             ci_hi = (chi_lo > 0.0) ? (df * var_hat / chi_lo) : inf_v;
             break;
         }
     }
-    out = VarTestResult{h, p, ci_lo, ci_hi, t_stat, df};
-    return StatsStatus::kOk;
+    return VarTestResult{h, p, ci_lo, ci_hi, t_stat, df};
 }
 
-StatsStatus vartest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
-                            VarTest2Result& out) noexcept {
+Result<VarTest2Result> vartest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha,
+                                       TestTail tail) noexcept {
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
     }
@@ -557,10 +551,10 @@ StatsStatus vartest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTai
     const usize nx = sample_mean_var(x, mx, vx);
     const usize ny = sample_mean_var(y, my, vy);
     if (nx < 2 || ny < 2) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (vy == 0.0) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 f_stat = vx / vy;
     const f64 v1 = as<f64>(nx - 1);
@@ -571,34 +565,33 @@ StatsStatus vartest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTai
     f64 ci_lo = 0.0;
     f64 ci_hi = inf_v;
     switch (tail) {
-        case TestTail::kBoth: {
+        case TestTail::Both: {
             const f64 f_lo = f_inv(0.5 * alpha, v1, v2);
             const f64 f_hi = f_inv(1.0 - 0.5 * alpha, v1, v2);
             ci_lo = (f_hi > 0.0) ? (f_stat / f_hi) : 0.0;
             ci_hi = (f_lo > 0.0) ? (f_stat / f_lo) : inf_v;
             break;
         }
-        case TestTail::kRight: {
+        case TestTail::Right: {
             const f64 f_hi = f_inv(1.0 - alpha, v1, v2);
             ci_lo = (f_hi > 0.0) ? (f_stat / f_hi) : 0.0;
             ci_hi = inf_v;
             break;
         }
-        case TestTail::kLeft: {
+        case TestTail::Left: {
             const f64 f_lo = f_inv(alpha, v1, v2);
             ci_lo = 0.0;
             ci_hi = (f_lo > 0.0) ? (f_stat / f_lo) : inf_v;
             break;
         }
     }
-    out = VarTest2Result{h, p, ci_lo, ci_hi, f_stat, v1, v2};
-    return StatsStatus::kOk;
+    return VarTest2Result{h, p, ci_lo, ci_hi, f_stat, v1, v2};
 }
 
-StatsStatus kstest_1sample(ArrayRef<f64> x, ArrayRef<f64> cdf_x, ArrayRef<f64> cdf_f, f64 alpha,
-                           TestTail tail, KsTestResult& out, Allocator* alloc) {
+Result<KsTestResult> kstest_1sample(ArrayRef<f64> x, ArrayRef<f64> cdf_x, ArrayRef<f64> cdf_f,
+                                    f64 alpha, TestTail tail, Allocator* alloc) {
     if (cdf_x.size() != cdf_f.size()) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
@@ -614,7 +607,7 @@ StatsStatus kstest_1sample(ArrayRef<f64> x, ArrayRef<f64> cdf_x, ArrayRef<f64> c
     }
     const usize n = xs.size();
     if (n == 0) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     sort(xs.as_mut_ref());
 
@@ -625,7 +618,7 @@ StatsStatus kstest_1sample(ArrayRef<f64> x, ArrayRef<f64> cdf_x, ArrayRef<f64> c
         const usize rows = cdf_x.size();
         for (usize i = 0; i < rows; ++i) {
             if (is_nan(cdf_x[i]) || is_nan(cdf_f[i])) {
-                return StatsStatus::kInvalidArgument;
+                return Error{ErrorCode::InvalidArgument};
             }
         }
         Array<usize> ord(rows, usize{0}, scratch.allocator());
@@ -657,16 +650,16 @@ StatsStatus kstest_1sample(ArrayRef<f64> x, ArrayRef<f64> cdf_x, ArrayRef<f64> c
         }
     }
     f64 d_stat = max(d_plus, d_minus);
-    if (tail == TestTail::kRight) {
+    if (tail == TestTail::Right) {
         d_stat = d_plus;
-    } else if (tail == TestTail::kLeft) {
+    } else if (tail == TestTail::Left) {
         d_stat = d_minus;
     }
 
     const i32 ni = as<i32>(n);
     f64 p = 1.0;
     f64 cv = 0.0;
-    if (tail == TestTail::kBoth) {
+    if (tail == TestTail::Both) {
         p = ks_one_sample_two_sided_p(ni, d_stat, scratch.allocator());
         cv = ks_critical_value(
             [ni, &scratch](f64 dd) { return ks_one_sample_two_sided_p(ni, dd, scratch.allocator()); },
@@ -675,12 +668,11 @@ StatsStatus kstest_1sample(ArrayRef<f64> x, ArrayRef<f64> cdf_x, ArrayRef<f64> c
         p = birnbaum_tingey(ni, d_stat);
         cv = ks_critical_value([ni](f64 dd) noexcept { return birnbaum_tingey(ni, dd); }, alpha);
     }
-    out = KsTestResult{(p < alpha) ? 1 : 0, p, d_stat, cv};
-    return StatsStatus::kOk;
+    return KsTestResult{(p < alpha) ? 1 : 0, p, d_stat, cv};
 }
 
-StatsStatus kstest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
-                           KsTestResult& out, Allocator* alloc) {
+Result<KsTestResult> kstest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
+                                    Allocator* alloc) {
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
     }
@@ -703,7 +695,7 @@ StatsStatus kstest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail
     const usize nx = xs.size();
     const usize ny = ys.size();
     if (nx == 0 || ny == 0) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     sort(xs.as_mut_ref());
     sort(ys.as_mut_ref());
@@ -733,26 +725,25 @@ StatsStatus kstest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail
         }
     }
     f64 d_stat = max(d_plus, d_minus);
-    if (tail == TestTail::kRight) {
+    if (tail == TestTail::Right) {
         d_stat = d_plus;
-    } else if (tail == TestTail::kLeft) {
+    } else if (tail == TestTail::Left) {
         d_stat = d_minus;
     }
 
     const f64 n_eff = dnx * dny / (dnx + dny);
-    const bool two_sided = (tail == TestTail::kBoth);
+    const bool two_sided = (tail == TestTail::Both);
     const f64 p = ks_two_sample_p(n_eff, d_stat, two_sided);
     const f64 cv = ks_critical_value(
         [n_eff, two_sided](f64 dd) noexcept { return ks_two_sample_p(n_eff, dd, two_sided); },
         alpha);
-    out = KsTestResult{(p < alpha) ? 1 : 0, p, d_stat, cv};
-    return StatsStatus::kOk;
+    return KsTestResult{(p < alpha) ? 1 : 0, p, d_stat, cv};
 }
 
-StatsStatus jbtest(ArrayRef<f64> x, f64 alpha, f64 mctol, JbTestResult& out, Allocator* alloc) {
+Result<JbTestResult> jbtest(ArrayRef<f64> x, f64 alpha, f64 mctol, Allocator* alloc) {
     const usize n = x.size();
     if (n < 4) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (alpha <= 0.0 || alpha >= 1.0) {
         alpha = 0.05;
@@ -805,15 +796,14 @@ StatsStatus jbtest(ArrayRef<f64> x, f64 alpha, f64 mctol, JbTestResult& out, All
         p = 1.0 - chi2_cdf(jb, 2.0);
         cv = chi2_inv(1.0 - alpha, 2.0);
     }
-    out = JbTestResult{(p < alpha) ? 1 : 0, p, jb, cv};
-    return StatsStatus::kOk;
+    return JbTestResult{(p < alpha) ? 1 : 0, p, jb, cv};
 }
 
-StatsStatus signtest(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTail tail,
-                     SignTestResult& out) noexcept {
+Result<SignTestResult> signtest(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha,
+                                TestTail tail) noexcept {
     const bool paired = !y.empty();
     if (paired && y.size() != x.size()) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     i64 n_pos = 0;
     i64 n_eff = 0;
@@ -840,20 +830,19 @@ StatsStatus signtest(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTa
         const f64 p_left = cdf_le;
         const f64 p_right = 1.0 - cdf_lt;
         switch (tail) {
-            case TestTail::kBoth: p = min(1.0, 2.0 * min(p_left, p_right)); break;
-            case TestTail::kRight: p = p_right; break;
-            case TestTail::kLeft: p = p_left; break;
+            case TestTail::Both: p = min(1.0, 2.0 * min(p_left, p_right)); break;
+            case TestTail::Right: p = p_right; break;
+            case TestTail::Left: p = p_left; break;
         }
     }
-    out = SignTestResult{p, (p < alpha) ? 1 : 0, n_pos};
-    return StatsStatus::kOk;
+    return SignTestResult{p, (p < alpha) ? 1 : 0, n_pos};
 }
 
-StatsStatus fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail, FisherTestResult& out,
-                       Allocator* alloc) {
+Result<FisherTestResult> fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail,
+                                    Allocator* alloc) {
     if (!is_finite(a) || !is_finite(b) || !is_finite(c) || !is_finite(d) || a < 0.0 || b < 0.0 ||
         c < 0.0 || d < 0.0 || floor(a) != a || floor(b) != b || floor(c) != c || floor(d) != d) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (!(alpha > 0.0 && alpha < 1.0)) {
         alpha = 0.05;
@@ -862,13 +851,13 @@ StatsStatus fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail, Fis
     const f64 col1 = a + c;
     const f64 ntot = a + b + c + d;
     if (ntot > 1e8) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const i64 kmin = as<i64>(max(0.0, row1 + col1 - ntot));
     const i64 kmax = as<i64>(min(row1, col1));
     const i64 kobs = as<i64>(a);
     if (kmax < kmin || kobs < kmin || kobs > kmax) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
 
     const f64 log_c_den = log_binom(ntot, col1);
@@ -884,7 +873,7 @@ StatsStatus fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail, Fis
 
     f64 p = 0.0;
     switch (tail) {
-        case TestTail::kBoth: {
+        case TestTail::Both: {
             const f64 tol = p_obs * (1.0 + 1e-9);
             for (usize i = 0; i < k_cnt; ++i) {
                 if (pmf[i] <= tol) {
@@ -893,12 +882,12 @@ StatsStatus fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail, Fis
             }
             break;
         }
-        case TestTail::kRight:
+        case TestTail::Right:
             for (i64 k = kobs; k <= kmax; ++k) {
                 p += pmf[as<usize>(k - kmin)];
             }
             break;
-        case TestTail::kLeft:
+        case TestTail::Left:
             for (i64 k = kmin; k <= kobs; ++k) {
                 p += pmf[as<usize>(k - kmin)];
             }
@@ -919,19 +908,19 @@ StatsStatus fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail, Fis
         const f64 log_or = log(odds);
         const f64 se = sqrt(1.0 / a + 1.0 / b + 1.0 / c + 1.0 / d);
         switch (tail) {
-            case TestTail::kBoth: {
+            case TestTail::Both: {
                 const f64 zcrit = norm_inv(1.0 - 0.5 * alpha, 0.0, 1.0);
                 ci_lo = exp(log_or - zcrit * se);
                 ci_hi = exp(log_or + zcrit * se);
                 break;
             }
-            case TestTail::kRight: {
+            case TestTail::Right: {
                 const f64 zc = norm_inv(1.0 - alpha, 0.0, 1.0);
                 ci_lo = exp(log_or - zc * se);
                 ci_hi = inf_v;
                 break;
             }
-            case TestTail::kLeft: {
+            case TestTail::Left: {
                 const f64 zc = norm_inv(1.0 - alpha, 0.0, 1.0);
                 ci_lo = 0.0;
                 ci_hi = exp(log_or + zc * se);
@@ -939,20 +928,18 @@ StatsStatus fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail, Fis
             }
         }
     }
-    out = FisherTestResult{(p < alpha) ? 1 : 0, p, odds, ci_lo, ci_hi};
-    return StatsStatus::kOk;
+    return FisherTestResult{(p < alpha) ? 1 : 0, p, odds, ci_lo, ci_hi};
 }
 
-StatsStatus chi2gof_freq(ArrayRef<f64> observed, ArrayRef<f64> expected, i32 nparams, f64 alpha,
-                         Chi2GofResult& out) noexcept {
+Result<Chi2GofResult> chi2gof_freq(ArrayRef<f64> observed, ArrayRef<f64> expected, i32 nparams,
+                                   f64 alpha) noexcept {
     const usize k = observed.size();
     if (expected.size() != k) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 qnan = Limits<f64>::quiet_nan();
     if (k < 2) {
-        out = Chi2GofResult{qnan, 0, qnan, 0.0};
-        return StatsStatus::kOk;
+        return Chi2GofResult{qnan, 0, qnan, 0.0};
     }
     f64 chi2 = 0.0;
     for (usize i = 0; i < k; ++i) {
@@ -964,19 +951,17 @@ StatsStatus chi2gof_freq(ArrayRef<f64> observed, ArrayRef<f64> expected, i32 npa
     }
     const f64 df = as<f64>(k) - 1.0 - as<f64>(nparams);
     if (df <= 0.0) {
-        out = Chi2GofResult{qnan, 0, chi2, df};
-        return StatsStatus::kOk;
+        return Chi2GofResult{qnan, 0, chi2, df};
     }
     const f64 p = max(0.0, 1.0 - chi2_cdf(chi2, df));
-    out = Chi2GofResult{p, (p < alpha) ? 1 : 0, chi2, df};
-    return StatsStatus::kOk;
+    return Chi2GofResult{p, (p < alpha) ? 1 : 0, chi2, df};
 }
 
-StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method,
-                     VarTestNResult& out, Allocator* alloc) {
+Result<VarTestNResult> vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method,
+                                Allocator* alloc) {
     const usize nx = x.size();
     if (nx == 0 || group.size() != nx) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 qnan = Limits<f64>::quiet_nan();
 
@@ -1019,7 +1004,7 @@ StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method
         }
     }
 
-    const usize min_group_sz = (method == VarTestNMethod::kOBrien) ? 3u : 2u;
+    const usize min_group_sz = (method == VarTestNMethod::OBrien) ? usize{3} : usize{2};
     Array<usize> ns(scratch.allocator());
     Array<usize> offsets(scratch.allocator());
     Array<f64> data(scratch.allocator());
@@ -1037,8 +1022,7 @@ StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method
 
     const usize k = ns.size();
     if (k < 2) {
-        out = VarTestNResult{qnan, 0.0, as<f64>(k > 0 ? k - 1 : 0), qnan};
-        return StatsStatus::kOk;
+        return VarTestNResult{qnan, 0.0, as<f64>(k > 0 ? k - 1 : 0), qnan};
     }
 
     usize total_n = 0;
@@ -1067,7 +1051,7 @@ StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method
         meds[g] = median_inplace(tmp.data(), tmp.size());
     }
 
-    if (method == VarTestNMethod::kBartlett) {
+    if (method == VarTestNMethod::Bartlett) {
         f64 sp2_num = 0.0;
         bool any_zero_var = false;
         for (usize i = 0; i < k; ++i) {
@@ -1079,12 +1063,10 @@ StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method
         const f64 df = as<f64>(k - 1);
         const f64 sp2 = sp2_num / as<f64>(total_n - k);
         if (!(sp2 > 0.0)) {
-            out = VarTestNResult{qnan, qnan, df, qnan};
-            return StatsStatus::kOk;
+            return VarTestNResult{qnan, qnan, df, qnan};
         }
         if (any_zero_var) {
-            out = VarTestNResult{0.0, Limits<f64>::infinity(), df, qnan};
-            return StatsStatus::kOk;
+            return VarTestNResult{0.0, Limits<f64>::infinity(), df, qnan};
         }
         f64 q = as<f64>(total_n - k) * log(sp2);
         for (usize i = 0; i < k; ++i) {
@@ -1098,8 +1080,7 @@ StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method
         const f64 c_corr = 1.0 + inv_sum / (3.0 * as<f64>(k - 1));
         const f64 chisq = max(0.0, q / c_corr);
         const f64 p = max(0.0, 1.0 - chi2_cdf(chisq, df));
-        out = VarTestNResult{p, chisq, df, qnan};
-        return StatsStatus::kOk;
+        return VarTestNResult{p, chisq, df, qnan};
     }
 
     Array<f64> z_vals(data.size(), 0.0, scratch.allocator());
@@ -1109,14 +1090,14 @@ StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method
         for (usize j = lo; j < hi; ++j) {
             const f64 v = data[j];
             switch (method) {
-                case VarTestNMethod::kLeveneQuadratic: {
+                case VarTestNMethod::LeveneQuadratic: {
                     const f64 d = v - means[g];
                     z_vals[j] = d * d;
                     break;
                 }
-                case VarTestNMethod::kLeveneAbsolute: z_vals[j] = abs(v - means[g]); break;
-                case VarTestNMethod::kBrownForsythe: z_vals[j] = abs(v - meds[g]); break;
-                case VarTestNMethod::kOBrien: {
+                case VarTestNMethod::LeveneAbsolute: z_vals[j] = abs(v - means[g]); break;
+                case VarTestNMethod::BrownForsythe: z_vals[j] = abs(v - meds[g]); break;
+                case VarTestNMethod::OBrien: {
                     const f64 ng = as<f64>(ns[g]);
                     const f64 dev = (v - means[g]) * (v - means[g]);
                     z_vals[j] = ((ng - 1.5) * ng * dev - 0.5 * vars[g] * (ng - 1.0)) /
@@ -1154,12 +1135,11 @@ StatsStatus vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMethod method
     const f64 df2 = as<f64>(total_n - k);
     const f64 f_stat = (ssw > 0.0) ? ((ssb / df1) / (ssw / df2)) : 0.0;
     const f64 p = max(0.0, 1.0 - f_cdf(f_stat, df1, df2));
-    out = VarTestNResult{p, f_stat, df1, df2};
-    return StatsStatus::kOk;
+    return VarTestNResult{p, f_stat, df1, df2};
 }
 
-StatsStatus runstest(ArrayRef<f64> x, f64 threshold, f64 alpha, TestTail tail, bool exact,
-                     RunsTestResult& out, Allocator* alloc) {
+Result<RunsTestResult> runstest(ArrayRef<f64> x, f64 threshold, f64 alpha, TestTail tail,
+                                bool exact, Allocator* alloc) {
     ArenaTemp scratch = get_scratch(alloc);
     f64 v = threshold;
     if (is_nan(v)) {
@@ -1204,8 +1184,7 @@ StatsStatus runstest(ArrayRef<f64> x, f64 threshold, f64 alpha, TestTail tail, b
 
     const f64 qnan = Limits<f64>::quiet_nan();
     if (n1 == 0 || n0 == 0) {
-        out = RunsTestResult{qnan, 0, runs, n1, n0, qnan};
-        return StatsStatus::kOk;
+        return RunsTestResult{qnan, 0, runs, n1, n0, qnan};
     }
 
     f64 p = 1.0;
@@ -1224,9 +1203,9 @@ StatsStatus runstest(ArrayRef<f64> x, f64 threshold, f64 alpha, TestTail tail, b
             }
         }
         switch (tail) {
-            case TestTail::kBoth: p = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
-            case TestTail::kRight: p = cdf_ge; break;
-            case TestTail::kLeft: p = cdf_le; break;
+            case TestTail::Both: p = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
+            case TestTail::Right: p = cdf_ge; break;
+            case TestTail::Left: p = cdf_le; break;
         }
     } else {
         const f64 dn1 = as<f64>(n1);
@@ -1245,16 +1224,14 @@ StatsStatus runstest(ArrayRef<f64> x, f64 threshold, f64 alpha, TestTail tail, b
         p = tail_from_cdf(norm_cdf(zval, 0.0, 1.0), tail);
     }
 
-    out = RunsTestResult{p, (p < alpha) ? 1 : 0, runs, n1, n0, zval};
-    return StatsStatus::kOk;
+    return RunsTestResult{p, (p < alpha) ? 1 : 0, runs, n1, n0, zval};
 }
 
-StatsStatus ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail, i32 method_mode,
-                    RankTestResult& out, Allocator* alloc) {
+Result<RankTestResult> ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
+                               RankMethod method, Allocator* alloc) {
     const f64 qnan = Limits<f64>::quiet_nan();
     if (x.size() + y.size() == 0) {
-        out = RankTestResult{1.0, 0, 0.0, qnan};
-        return StatsStatus::kOk;
+        return RankTestResult{1.0, 0, 0.0, qnan};
     }
 
     struct Item {
@@ -1280,8 +1257,7 @@ StatsStatus ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail, 
     }
     const usize neff = items.size();
     if (neff == 0 || nx_eff == 0 || ny_eff == 0) {
-        out = RankTestResult{1.0, 0, 0.0, qnan};
-        return StatsStatus::kOk;
+        return RankTestResult{1.0, 0, 0.0, qnan};
     }
 
     Array<usize> ord(neff, usize{0}, scratch.allocator());
@@ -1314,7 +1290,9 @@ StatsStatus ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail, 
         }
     }
 
-    const bool exact = (method_mode == 1) ? true : (method_mode == 2 ? false : (nx_eff < 10 && ny_eff < 10));
+    const bool exact = (method == RankMethod::Exact)
+                           ? true
+                           : (method == RankMethod::Approximate ? false : (nx_eff < 10 && ny_eff < 10));
     f64 p = 1.0;
     f64 zval = qnan;
 
@@ -1353,9 +1331,9 @@ StatsStatus ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail, 
         cdf_le /= total;
         cdf_ge /= total;
         switch (tail) {
-            case TestTail::kBoth: p = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
-            case TestTail::kRight: p = cdf_ge; break;
-            case TestTail::kLeft: p = cdf_le; break;
+            case TestTail::Both: p = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
+            case TestTail::Right: p = cdf_ge; break;
+            case TestTail::Left: p = cdf_le; break;
         }
     } else {
         const f64 nd = as<f64>(neff);
@@ -1382,15 +1360,14 @@ StatsStatus ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail, 
         p = tail_from_cdf(norm_cdf(zval, 0.0, 1.0), tail);
     }
 
-    out = RankTestResult{p, (p < alpha) ? 1 : 0, wx, zval};
-    return StatsStatus::kOk;
+    return RankTestResult{p, (p < alpha) ? 1 : 0, wx, zval};
 }
 
-StatsStatus signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTail tail,
-                     i32 method_mode, RankTestResult& out, Allocator* alloc) {
+Result<RankTestResult> signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTail tail,
+                                RankMethod method, Allocator* alloc) {
     const bool paired = !y.empty();
     if (paired && y.size() != x.size()) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
 
     struct DSign {
@@ -1416,8 +1393,7 @@ StatsStatus signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTa
     const f64 qnan = Limits<f64>::quiet_nan();
     const usize n = ds.size();
     if (n == 0) {
-        out = RankTestResult{1.0, 0, 0.0, qnan};
-        return StatsStatus::kOk;
+        return RankTestResult{1.0, 0, 0.0, qnan};
     }
 
     Array<usize> ord(n, usize{0}, scratch.allocator());
@@ -1450,7 +1426,8 @@ StatsStatus signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTa
         }
     }
 
-    const bool exact = (method_mode == 1) ? true : (method_mode == 2 ? false : (n <= 15));
+    const bool exact =
+        (method == RankMethod::Exact) ? true : (method == RankMethod::Approximate ? false : (n <= 15));
     f64 p = 1.0;
     f64 zval = qnan;
 
@@ -1484,9 +1461,9 @@ StatsStatus signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTa
         }
         cdf_ge /= total;
         switch (tail) {
-            case TestTail::kBoth: p = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
-            case TestTail::kRight: p = cdf_ge; break;
-            case TestTail::kLeft: p = cdf_le; break;
+            case TestTail::Both: p = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
+            case TestTail::Right: p = cdf_ge; break;
+            case TestTail::Left: p = cdf_le; break;
         }
     } else {
         const f64 dn = as<f64>(n);
@@ -1501,16 +1478,14 @@ StatsStatus signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 alpha, TestTa
         p = tail_from_cdf(norm_cdf(zval, 0.0, 1.0), tail);
     }
 
-    out = RankTestResult{p, (p < alpha) ? 1 : 0, w_plus, zval};
-    return StatsStatus::kOk;
+    return RankTestResult{p, (p < alpha) ? 1 : 0, w_plus, zval};
 }
 
-StatsStatus ansaribradley(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
-                          RankTestResult& out, Allocator* alloc) {
+Result<RankTestResult> ansaribradley(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail tail,
+                                     Allocator* alloc) {
     const f64 qnan = Limits<f64>::quiet_nan();
     if (x.empty() || y.empty()) {
-        out = RankTestResult{1.0, 0, 0.0, qnan};
-        return StatsStatus::kOk;
+        return RankTestResult{1.0, 0, 0.0, qnan};
     }
 
     struct Item {
@@ -1536,8 +1511,7 @@ StatsStatus ansaribradley(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail 
     }
     const usize total_n = items.size();
     if (m == 0 || n == 0) {
-        out = RankTestResult{1.0, 0, 0.0, qnan};
-        return StatsStatus::kOk;
+        return RankTestResult{1.0, 0, 0.0, qnan};
     }
 
     Array<usize> ord(total_n, usize{0}, scratch.allocator());
@@ -1641,26 +1615,25 @@ StatsStatus ansaribradley(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, TestTail 
         cdf_le /= total;
         cdf_ge /= total;
         switch (tail) {
-            case TestTail::kBoth: p_val = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
-            case TestTail::kRight: p_val = cdf_le; break;
-            case TestTail::kLeft: p_val = cdf_ge; break;
+            case TestTail::Both: p_val = min(1.0, 2.0 * min(cdf_le, cdf_ge)); break;
+            case TestTail::Right: p_val = cdf_le; break;
+            case TestTail::Left: p_val = cdf_ge; break;
         }
     } else {
         const f64 phi = norm_cdf(w_star, 0.0, 1.0);
         switch (tail) {
-            case TestTail::kBoth: p_val = 2.0 * min(phi, 1.0 - phi); break;
-            case TestTail::kRight: p_val = phi; break;
-            case TestTail::kLeft: p_val = 1.0 - phi; break;
+            case TestTail::Both: p_val = 2.0 * min(phi, 1.0 - phi); break;
+            case TestTail::Right: p_val = phi; break;
+            case TestTail::Left: p_val = 1.0 - phi; break;
         }
     }
     p_val = clamp(p_val, 0.0, 1.0);
-    out = RankTestResult{p_val, (p_val < alpha) ? 1 : 0, w_stat, w_star};
-    return StatsStatus::kOk;
+    return RankTestResult{p_val, (p_val < alpha) ? 1 : 0, w_stat, w_star};
 }
 
-StatsStatus lillietest(ArrayRef<f64> x, f64 alpha, LillieTestResult& out, Allocator* alloc) {
+Result<LillieTestResult> lillietest(ArrayRef<f64> x, f64 alpha, Allocator* alloc) {
     if (!(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
@@ -1673,7 +1646,7 @@ StatsStatus lillietest(ArrayRef<f64> x, f64 alpha, LillieTestResult& out, Alloca
     }
     const usize n = xs.size();
     if (n < 4) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     sort(xs.as_mut_ref());
 
@@ -1682,7 +1655,7 @@ StatsStatus lillietest(ArrayRef<f64> x, f64 alpha, LillieTestResult& out, Alloca
     (void)sample_mean_var(xs.as_ref(), mean_v, var_v);
     const f64 sd = sqrt(var_v);
     if (!(sd > 0.0) || !is_finite(sd)) {
-        return StatsStatus::kSingularMatrix;
+        return Error{ErrorCode::Singular};
     }
 
     f64 d_stat = 0.0;
@@ -1744,8 +1717,7 @@ StatsStatus lillietest(ArrayRef<f64> x, f64 alpha, LillieTestResult& out, Alloca
 
     const f64 p_val = clamp(stephens_p(d_star), 1e-10, 0.5);
     const f64 d_crit = stephens_cv(alpha) / scale;
-    out = LillieTestResult{(d_stat > d_crit) ? 1 : 0, p_val, d_stat, d_crit};
-    return StatsStatus::kOk;
+    return LillieTestResult{(d_stat > d_crit) ? 1 : 0, p_val, d_stat, d_crit};
 }
 
 } // namespace keel::stats

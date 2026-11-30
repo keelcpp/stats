@@ -15,13 +15,12 @@ inline bool mul_overflows(usize a, usize b) noexcept {
 
 } // namespace
 
-StatsStatus anova1_grouped(ArrayRef<f64> values, ArrayRef<usize> group_offsets,
-                           Anova1Result& out) noexcept {
+Result<Anova1Result> anova1_grouped(ArrayRef<f64> values, ArrayRef<usize> group_offsets) noexcept {
     const f64 nan = Limits<f64>::quiet_nan();
-    out = {nan, nan, 0.0, 0.0, nan, nan};
-    if (group_offsets.size() < 3u) return StatsStatus::kOk;
+    Anova1Result out{nan, nan, 0.0, 0.0, nan, nan};
+    if (group_offsets.size() < 3u) return out;
     const usize k_groups = group_offsets.size() - 1u;
-    if (group_offsets[k_groups] > values.size()) return StatsStatus::kInvalidArgument;
+    if (group_offsets[k_groups] > values.size()) return Error{ErrorCode::InvalidArgument};
 
     usize n_total = 0u;
     usize nonempty_groups = 0u;
@@ -29,7 +28,7 @@ StatsStatus anova1_grouped(ArrayRef<f64> values, ArrayRef<usize> group_offsets,
     for (usize g = 0; g < k_groups; ++g) {
         const usize beg = group_offsets[g];
         const usize end = group_offsets[g + 1u];
-        if (end < beg || end > values.size()) return StatsStatus::kInvalidArgument;
+        if (end < beg || end > values.size()) return Error{ErrorCode::InvalidArgument};
         usize ng_valid = 0u;
         for (usize i = beg; i < end; ++i) {
             if (!is_nan(values[i])) {
@@ -42,7 +41,7 @@ StatsStatus anova1_grouped(ArrayRef<f64> values, ArrayRef<usize> group_offsets,
             n_total += ng_valid;
         }
     }
-    if (n_total == 0u || nonempty_groups < 2u) return StatsStatus::kOk;
+    if (n_total == 0u || nonempty_groups < 2u) return out;
     const f64 grand_mean = grand_sum / as<f64>(n_total);
 
     f64 ss_b = 0.0;
@@ -76,7 +75,7 @@ StatsStatus anova1_grouped(ArrayRef<f64> values, ArrayRef<usize> group_offsets,
     out.df_within = df_w;
     out.ss_between = ss_b;
     out.ss_within = ss_w;
-    if (df_w <= 0.0) return StatsStatus::kOk;
+    if (df_w <= 0.0) return out;
 
     const f64 ms_b = ss_b / df_b;
     const f64 ms_w = ss_w / df_w;
@@ -88,17 +87,18 @@ StatsStatus anova1_grouped(ArrayRef<f64> values, ArrayRef<usize> group_offsets,
             out.p = nan;
             out.f = nan;
         }
-        return StatsStatus::kOk;
+        return out;
     }
     out.f = ms_b / ms_w;
     out.p = keel::max(0.0, 1.0 - f_cdf(out.f, df_b, df_w));
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus anova2(ArrayRef<f64> y_col_major, usize rows, usize cols, Anova2Result& out,
-                   Allocator* alloc) {
-    if (rows < 2u || cols < 2u || mul_overflows(rows, cols) || y_col_major.size() < rows * cols) {
-        return StatsStatus::kInvalidArgument;
+Result<Anova2Result> anova2(MatRef<f64> y, Allocator* alloc) {
+    const usize rows = y.rows();
+    const usize cols = y.cols();
+    if (rows < 2u || cols < 2u) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
@@ -107,7 +107,7 @@ StatsStatus anova2(ArrayRef<f64> y_col_major, usize rows, usize cols, Anova2Resu
     f64 grand_sum = 0.0;
     for (usize j = 0; j < cols; ++j) {
         for (usize i = 0; i < rows; ++i) {
-            const f64 v = y_col_major[i + j * rows];
+            const f64 v = y(i, j);
             row_mean[i] += v;
             col_mean[j] += v;
             grand_sum += v;
@@ -132,7 +132,7 @@ StatsStatus anova2(ArrayRef<f64> y_col_major, usize rows, usize cols, Anova2Resu
     f64 ss_err = 0.0;
     for (usize j = 0; j < cols; ++j) {
         for (usize i = 0; i < rows; ++i) {
-            const f64 res = y_col_major[i + j * rows] - row_mean[i] - col_mean[j] + grand_mean;
+            const f64 res = y(i, j) - row_mean[i] - col_mean[j] + grand_mean;
             ss_err += res * res;
         }
     }
@@ -141,6 +141,7 @@ StatsStatus anova2(ArrayRef<f64> y_col_major, usize rows, usize cols, Anova2Resu
     const f64 df_cols = as<f64>(cols - 1u);
     const f64 df_err = as<f64>((rows - 1u) * (cols - 1u));
 
+    Anova2Result out{};
     out.df_cols = df_cols;
     out.df_rows = df_rows;
     out.df_err = df_err;
@@ -156,29 +157,29 @@ StatsStatus anova2(ArrayRef<f64> y_col_major, usize rows, usize cols, Anova2Resu
             out.f_rows = nan;
             out.p_cols = nan;
             out.p_rows = nan;
-            return StatsStatus::kOk;
+            return out;
         }
         out.f_cols = (ss_cols > 0.0) ? Limits<f64>::infinity() : nan;
         out.p_cols = (ss_cols > 0.0) ? 0.0 : nan;
         out.f_rows = (ss_rows > 0.0) ? Limits<f64>::infinity() : nan;
         out.p_rows = (ss_rows > 0.0) ? 0.0 : nan;
-        return StatsStatus::kOk;
+        return out;
     }
 
     out.f_cols = (ss_cols / df_cols) / ms_err;
     out.f_rows = (ss_rows / df_rows) / ms_err;
     out.p_cols = keel::max(0.0, 1.0 - f_cdf(out.f_cols, df_cols, df_err));
     out.p_rows = keel::max(0.0, 1.0 - f_cdf(out.f_rows, df_rows, df_err));
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus kruskal_wallis(ArrayRef<f64> values, ArrayRef<usize> group_offsets, KruskalResult& out,
-                           Allocator* alloc) {
+Result<KruskalResult> kruskal_wallis(ArrayRef<f64> values, ArrayRef<usize> group_offsets,
+                                     Allocator* alloc) {
     const f64 nan = Limits<f64>::quiet_nan();
-    out = {nan, nan, 0.0, 0.0};
-    if (group_offsets.size() < 3u) return StatsStatus::kOk;
+    KruskalResult out{nan, nan, 0.0, 0.0};
+    if (group_offsets.size() < 3u) return out;
     const usize k_groups = group_offsets.size() - 1u;
-    if (group_offsets[k_groups] > values.size()) return StatsStatus::kInvalidArgument;
+    if (group_offsets[k_groups] > values.size()) return Error{ErrorCode::InvalidArgument};
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> valid_vals(scratch.allocator());
@@ -190,7 +191,7 @@ StatsStatus kruskal_wallis(ArrayRef<f64> values, ArrayRef<usize> group_offsets, 
     for (usize g = 0; g < k_groups; ++g) {
         const usize beg = group_offsets[g];
         const usize end = group_offsets[g + 1u];
-        if (end < beg || end > values.size()) return StatsStatus::kInvalidArgument;
+        if (end < beg || end > values.size()) return Error{ErrorCode::InvalidArgument};
         usize g_cnt = 0u;
         for (usize i = beg; i < end; ++i) {
             if (!is_nan(values[i])) {
@@ -202,7 +203,7 @@ StatsStatus kruskal_wallis(ArrayRef<f64> values, ArrayRef<usize> group_offsets, 
         if (g_cnt > 0u) ++nonempty_groups;
     }
     const usize n = valid_vals.size();
-    if (n == 0u || nonempty_groups < 2u) return StatsStatus::kOk;
+    if (n == 0u || nonempty_groups < 2u) return out;
 
     Array<usize> ord(n, 0u, scratch.allocator());
     for (usize i = 0; i < n; ++i) ord[i] = i;
@@ -248,35 +249,34 @@ StatsStatus kruskal_wallis(ArrayRef<f64> values, ArrayRef<usize> group_offsets, 
         if (!(tie_corr > 0.0)) {
             out.h = nan;
             out.p = nan;
-            return StatsStatus::kOk;
+            return out;
         }
         h /= tie_corr;
     }
     out.h = max(0.0, h);
     out.p = keel::max(0.0, 1.0 - chi2_cdf(out.h, df));
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus friedman(ArrayRef<f64> x_col_major, usize rows, usize cols, i32 reps,
-                     FriedmanResult& out, Allocator* alloc) {
+Result<FriedmanResult> friedman(MatRef<f64> x, i32 reps, Allocator* alloc) {
     const f64 nan = Limits<f64>::quiet_nan();
-    out = {nan, nan, 0.0};
-    if (reps < 1) return StatsStatus::kInvalidArgument;
-    if (mul_overflows(rows, cols) || x_col_major.size() < rows * cols) {
-        return StatsStatus::kInvalidArgument;
-    }
+    FriedmanResult out{nan, nan, 0.0};
+    if (reps < 1) return Error{ErrorCode::InvalidArgument};
+    const usize rows = x.rows();
+    const usize cols = x.cols();
 
     const usize r_cnt = as<usize>(reps);
-    if (cols < 2u || rows < 2u * r_cnt || (rows % r_cnt) != 0u) return StatsStatus::kOk;
+    if (cols < 2u || rows < 2u * r_cnt || (rows % r_cnt) != 0u) return out;
 
     const usize n_blocks = rows / r_cnt;
-    if (mul_overflows(r_cnt, cols)) return StatsStatus::kInvalidArgument;
+    if (mul_overflows(r_cnt, cols)) return Error{ErrorCode::InvalidArgument};
     const usize m = r_cnt * cols;
 
-    for (usize i = 0; i < rows * cols; ++i) {
-        if (is_nan(x_col_major[i])) {
+    const ArrayRef<f64> flat = x.flat();
+    for (usize i = 0; i < flat.size(); ++i) {
+        if (is_nan(flat[i])) {
             out.df = as<f64>(cols - 1u);
-            return StatsStatus::kOk;
+            return out;
         }
     }
 
@@ -292,7 +292,7 @@ StatsStatus friedman(ArrayRef<f64> x_col_major, usize rows, usize cols, i32 reps
         usize idx = 0u;
         for (usize c = 0; c < cols; ++c) {
             for (usize r = 0; r < r_cnt; ++r) {
-                blk_vals[idx] = x_col_major[c * rows + (b * r_cnt + r)];
+                blk_vals[idx] = x(b * r_cnt + r, c);
                 blk_cols[idx] = c;
                 ord[idx] = idx;
                 ++idx;
@@ -328,12 +328,12 @@ StatsStatus friedman(ArrayRef<f64> x_col_major, usize rows, usize cols, i32 reps
     if (!(c_tie > 0.0)) {
         out.q = nan;
         out.p = nan;
-        return StatsStatus::kOk;
+        return out;
     }
     q /= c_tie;
     out.q = max(0.0, q);
     out.p = keel::max(0.0, 1.0 - chi2_cdf(out.q, df));
-    return StatsStatus::kOk;
+    return out;
 }
 
 } // namespace keel::stats

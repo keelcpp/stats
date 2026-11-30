@@ -18,36 +18,36 @@ inline usize pdist_index(usize i, usize j, usize n) noexcept {
 }
 
 inline bool parse_node_id(f64 v, usize max_exclusive, i32& out_zero_based) noexcept {
-    if (!is_finite(v) || floor(v) != v || v < 1.0 || v > as<f64>(max_exclusive)) {
+    if (!is_finite(v) || floor(v) != v || v < 0.0 || v >= as<f64>(max_exclusive)) {
         return false;
     }
-    out_zero_based = as<i32>(v) - 1;
+    out_zero_based = as<i32>(v);
     return true;
 }
 
 inline f64 lance_williams(LinkageMethod m, f64 d_ak, f64 d_bk, f64 d_ab, i32 n_a, i32 n_b,
                           i32 n_k) noexcept {
     switch (m) {
-        case LinkageMethod::kSingle:
+        case LinkageMethod::Single:
             return keel::min(d_ak, d_bk);
-        case LinkageMethod::kComplete:
+        case LinkageMethod::Complete:
             return keel::max(d_ak, d_bk);
-        case LinkageMethod::kAverage:
+        case LinkageMethod::Average:
             return (as<f64>(n_a) * d_ak + as<f64>(n_b) * d_bk) / as<f64>(n_a + n_b);
-        case LinkageMethod::kWeighted:
+        case LinkageMethod::Weighted:
             return 0.5 * (d_ak + d_bk);
-        case LinkageMethod::kCentroid: {
+        case LinkageMethod::Centroid: {
             const f64 na = as<f64>(n_a);
             const f64 nb = as<f64>(n_b);
             const f64 v = (na * d_ak * d_ak + nb * d_bk * d_bk) / (na + nb) -
                           na * nb * d_ab * d_ab / ((na + nb) * (na + nb));
             return keel::sqrt(v > 0.0 ? v : 0.0);
         }
-        case LinkageMethod::kMedian: {
+        case LinkageMethod::Median: {
             const f64 v = 0.5 * d_ak * d_ak + 0.5 * d_bk * d_bk - 0.25 * d_ab * d_ab;
             return keel::sqrt(v > 0.0 ? v : 0.0);
         }
-        case LinkageMethod::kWard: {
+        case LinkageMethod::Ward: {
             const f64 na = as<f64>(n_a);
             const f64 nb = as<f64>(n_b);
             const f64 nk = as<f64>(n_k);
@@ -60,13 +60,14 @@ inline f64 lance_williams(LinkageMethod m, f64 d_ak, f64 d_bk, f64 d_ab, i32 n_a
     return 0.0;
 }
 
-void compact_labels(ArrayRef<i32> raw_labels, MutArrayRef<i32> out_labels, Allocator* alloc) {
+void compact_labels_zero_based(ArrayRef<i32> raw_labels, MutArrayRef<i32> out_labels,
+                               Allocator* alloc) {
     const usize n = raw_labels.size();
-    Array<i32> remap(n + 1u, 0, alloc);
+    Array<i32> remap(n + 1u, -1, alloc);
     i32 next = 0;
     for (usize i = 0; i < n; ++i) {
         const usize lbl = as<usize>(raw_labels[i]);
-        if (remap[lbl] == 0) remap[lbl] = ++next;
+        if (remap[lbl] < 0) remap[lbl] = next++;
         out_labels[i] = remap[lbl];
     }
 }
@@ -109,16 +110,19 @@ void collect_depths(i32 id, usize n, ArrayRef<i32> a, ArrayRef<i32> b, ArrayRef<
 
 } // namespace
 
-StatsStatus linkage(ArrayRef<f64> pdist_condensed, usize n, LinkageMethod method,
-                    MutArrayRef<f64> out_z_col_major, Allocator* alloc) {
-    if (n < 2u) return StatsStatus::kOk;
+Error linkage(ArrayRef<f64> pdist_condensed, usize n, LinkageMethod method, MutMatRef<f64> out_z,
+              Allocator* alloc) {
+    if (n < 2u) {
+        return (pdist_condensed.empty() && out_z.empty()) ? Error::ok()
+                                                          : Error{ErrorCode::InvalidArgument};
+    }
     if (n > as<usize>(Limits<i32>::kMax / 2) || mul_overflows(n, n)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const usize expected = n * (n - 1u) / 2u;
     const usize rows = n - 1u;
-    if (pdist_condensed.size() != expected || out_z_col_major.size() < rows * 3u) {
-        return StatsStatus::kInvalidArgument;
+    if (pdist_condensed.size() != expected || out_z.rows() != rows || out_z.cols() != 3u) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
@@ -161,9 +165,9 @@ StatsStatus linkage(ArrayRef<f64> pdist_condensed, usize n, LinkageMethod method
         i32 a_id = ids[bi];
         i32 b_id = ids[bj];
         if (a_id > b_id) keel::swap(a_id, b_id);
-        out_z_col_major[0u * rows + step] = as<f64>(a_id + 1);
-        out_z_col_major[1u * rows + step] = as<f64>(b_id + 1);
-        out_z_col_major[2u * rows + step] = bd;
+        out_z(step, 0) = as<f64>(a_id);
+        out_z(step, 1) = as<f64>(b_id);
+        out_z(step, 2) = bd;
 
         const i32 n_a = sizes[bi];
         const i32 n_b = sizes[bj];
@@ -190,16 +194,18 @@ StatsStatus linkage(ArrayRef<f64> pdist_condensed, usize n, LinkageMethod method
             for (usize c = 0; c + 1u < m; ++c) dm[r * n + c] = dm[(r + 1u) * n + c];
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus inconsistent(ArrayRef<f64> z_col_major, usize num_merges, i32 depth,
-                         MutArrayRef<f64> out_col_major, Allocator* alloc) {
-    if (mul_overflows(num_merges, 4u) || z_col_major.size() < num_merges * 3u ||
-        out_col_major.size() < num_merges * 4u) {
-        return StatsStatus::kInvalidArgument;
+Error inconsistent(MatRef<f64> z, i32 depth, MutMatRef<f64> out, Allocator* alloc) {
+    if (z.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
     }
-    if (num_merges == 0u) return StatsStatus::kOk;
+    const usize num_merges = z.rows();
+    if (z.cols() != 3u || out.rows() != num_merges || out.cols() != 4u ||
+        num_merges > as<usize>(Limits<i32>::kMax / 2)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
     if (depth <= 0) depth = 2;
     const usize n = num_merges + 1u;
 
@@ -208,11 +214,11 @@ StatsStatus inconsistent(ArrayRef<f64> z_col_major, usize num_merges, i32 depth,
     Array<i32> b(num_merges, 0, scratch.allocator());
     Array<f64> d(num_merges, 0.0, scratch.allocator());
     for (usize i = 0; i < num_merges; ++i) {
-        if (!parse_node_id(z_col_major[0u * num_merges + i], n + i, a[i]) ||
-            !parse_node_id(z_col_major[1u * num_merges + i], n + i, b[i]) || a[i] == b[i]) {
-            return StatsStatus::kInvalidArgument;
+        if (!parse_node_id(z(i, 0), n + i, a[i]) || !parse_node_id(z(i, 1), n + i, b[i]) ||
+            a[i] == b[i]) {
+            return Error{ErrorCode::InvalidArgument};
         }
-        d[i] = z_col_major[2u * num_merges + i];
+        d[i] = z(i, 2);
     }
 
     Array<f64> ds(scratch.allocator());
@@ -230,22 +236,28 @@ StatsStatus inconsistent(ArrayRef<f64> z_col_major, usize num_merges, i32 depth,
         }
         const f64 sd = (cnt > 1.0) ? keel::sqrt(var_sum / (cnt - 1.0)) : 0.0;
         const f64 inc = (sd > 0.0) ? ((d[i] - mu) / sd) : 0.0;
-        out_col_major[0u * num_merges + i] = mu;
-        out_col_major[1u * num_merges + i] = sd;
-        out_col_major[2u * num_merges + i] = cnt;
-        out_col_major[3u * num_merges + i] = inc;
+        out(i, 0) = mu;
+        out(i, 1) = sd;
+        out(i, 2) = cnt;
+        out(i, 3) = inc;
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus cluster_maxclust(ArrayRef<f64> z_col_major, usize num_merges, i32 max_clust,
-                             MutArrayRef<i32> out_labels, Allocator* alloc) {
-    if (mul_overflows(num_merges, 3u) || num_merges > as<usize>(Limits<i32>::kMax / 2)) {
-        return StatsStatus::kInvalidArgument;
+Error cluster_maxclust(MatRef<f64> z, i32 max_clust, MutArrayRef<i32> out_labels,
+                       Allocator* alloc) {
+    if (z.empty()) {
+        if (out_labels.size() < 1u) return Error{ErrorCode::InvalidArgument};
+        out_labels[0] = 0;
+        return Error::ok();
+    }
+    const usize num_merges = z.rows();
+    if (z.cols() != 3u || num_merges > as<usize>(Limits<i32>::kMax / 2)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const usize n = num_merges + 1u;
-    if (z_col_major.size() < num_merges * 3u || out_labels.size() < n) {
-        return StatsStatus::kInvalidArgument;
+    if (out_labels.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
@@ -265,9 +277,9 @@ StatsStatus cluster_maxclust(ArrayRef<f64> z_col_major, usize num_merges, i32 ma
         for (usize i = 0; i < merges; ++i) {
             i32 a_i = 0;
             i32 b_i = 0;
-            if (!parse_node_id(z_col_major[0u * num_merges + i], n + i, a_i) ||
-                !parse_node_id(z_col_major[1u * num_merges + i], n + i, b_i) || a_i == b_i) {
-                return StatsStatus::kInvalidArgument;
+            if (!parse_node_id(z(i, 0), n + i, a_i) || !parse_node_id(z(i, 1), n + i, b_i) ||
+                a_i == b_i) {
+                return Error{ErrorCode::InvalidArgument};
             }
             const i32 newid = as<i32>(n + i);
             i32 rx = find_root(a_i);
@@ -297,69 +309,74 @@ StatsStatus cluster_maxclust(ArrayRef<f64> z_col_major, usize num_merges, i32 ma
         for (usize i = 0; i < n; ++i) labels[i] = as<i32>(i + 1u);
     }
 
-    compact_labels(labels.as_ref(), out_labels, scratch.allocator());
-    return StatsStatus::kOk;
+    compact_labels_zero_based(labels.as_ref(), out_labels, scratch.allocator());
+    return Error::ok();
 }
 
-StatsStatus cluster_cutoff(ArrayRef<f64> z_col_major, usize num_merges, f64 cutoff,
-                           bool by_distance, i32 depth, MutArrayRef<i32> out_labels,
-                           Allocator* alloc) {
-    if (mul_overflows(num_merges, 3u) || num_merges > as<usize>(Limits<i32>::kMax / 2)) {
-        return StatsStatus::kInvalidArgument;
+Error cluster_cutoff(MatRef<f64> z, f64 cutoff, bool by_distance, i32 depth,
+                     MutArrayRef<i32> out_labels, Allocator* alloc) {
+    if (z.empty()) {
+        if (out_labels.size() < 1u) return Error{ErrorCode::InvalidArgument};
+        out_labels[0] = 0;
+        return Error::ok();
+    }
+    const usize num_merges = z.rows();
+    if (z.cols() != 3u || num_merges > as<usize>(Limits<i32>::kMax / 2)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const usize n = num_merges + 1u;
-    if (z_col_major.size() < num_merges * 3u || out_labels.size() < n) {
-        return StatsStatus::kInvalidArgument;
+    if (out_labels.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<i32> labels(n, 0, scratch.allocator());
-    if (!(cutoff > 0.0) || num_merges == 0u) {
-        for (usize i = 0; i < n; ++i) out_labels[i] = as<i32>(i + 1u);
-        return StatsStatus::kOk;
+    if (!(cutoff > 0.0)) {
+        for (usize i = 0; i < n; ++i) out_labels[i] = as<i32>(i);
+        return Error::ok();
     }
 
     Array<i32> a(num_merges, 0, scratch.allocator());
     Array<i32> b(num_merges, 0, scratch.allocator());
     Array<f64> score(num_merges, 0.0, scratch.allocator());
     for (usize i = 0; i < num_merges; ++i) {
-        if (!parse_node_id(z_col_major[0u * num_merges + i], n + i, a[i]) ||
-            !parse_node_id(z_col_major[1u * num_merges + i], n + i, b[i]) || a[i] == b[i]) {
-            return StatsStatus::kInvalidArgument;
+        if (!parse_node_id(z(i, 0), n + i, a[i]) || !parse_node_id(z(i, 1), n + i, b[i]) ||
+            a[i] == b[i]) {
+            return Error{ErrorCode::InvalidArgument};
         }
-        score[i] = z_col_major[2u * num_merges + i];
+        score[i] = z(i, 2);
     }
 
     if (!by_distance) {
-        Array<f64> inc_mat(num_merges * 4u, 0.0, scratch.allocator());
-        const StatsStatus st =
-            inconsistent(z_col_major, num_merges, depth, inc_mat.as_mut_ref(), scratch.allocator());
-        if (st != StatsStatus::kOk) return st;
-        for (usize i = 0; i < num_merges; ++i) score[i] = inc_mat[3u * num_merges + i];
+        Array<f64> inc_buf(num_merges * 4u, 0.0, scratch.allocator());
+        MutMatRef<f64> inc_mat(inc_buf.as_mut_ref(), num_merges, 4u);
+        const Error err = inconsistent(z, depth, inc_mat, scratch.allocator());
+        if (err.is_err()) return err;
+        for (usize i = 0; i < num_merges; ++i) score[i] = inc_mat(i, 3);
     }
 
     i32 next_label = 0;
     walk_cutoff(as<i32>(n + num_merges - 1u), n, a.as_ref(), b.as_ref(), score.as_ref(), cutoff,
                 next_label, labels.as_mut_ref());
-    compact_labels(labels.as_ref(), out_labels, scratch.allocator());
-    return StatsStatus::kOk;
+    compact_labels_zero_based(labels.as_ref(), out_labels, scratch.allocator());
+    return Error::ok();
 }
 
-StatsStatus cophenet(ArrayRef<f64> z_col_major, usize num_merges, ArrayRef<f64> pdist_condensed,
-                     MutArrayRef<f64> out_dcoph, f64& out_corr, Allocator* alloc) {
-    if (mul_overflows(num_merges, 3u) || num_merges > as<usize>(Limits<i32>::kMax / 2)) {
-        return StatsStatus::kInvalidArgument;
+Result<f64> cophenet(MatRef<f64> z, ArrayRef<f64> pdist_condensed, MutArrayRef<f64> out_dcoph,
+                     Allocator* alloc) {
+    if (z.empty()) {
+        if (!pdist_condensed.empty()) return Error{ErrorCode::InvalidArgument};
+        return Limits<f64>::quiet_nan();
+    }
+    const usize num_merges = z.rows();
+    if (z.cols() != 3u || num_merges > as<usize>(Limits<i32>::kMax / 2)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const usize n = num_merges + 1u;
-    if (mul_overflows(n, n - 1u)) return StatsStatus::kInvalidArgument;
+    if (mul_overflows(n, n - 1u)) return Error{ErrorCode::InvalidArgument};
     const usize yn = n * (n - 1u) / 2u;
-    if (z_col_major.size() < num_merges * 3u || pdist_condensed.size() != yn ||
-        (!out_dcoph.empty() && out_dcoph.size() < yn)) {
-        return StatsStatus::kInvalidArgument;
-    }
-    if (yn == 0u) {
-        out_corr = Limits<f64>::quiet_nan();
-        return StatsStatus::kOk;
+    if (pdist_condensed.size() != yn || (!out_dcoph.empty() && out_dcoph.size() < yn)) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     ArenaTemp scratch = get_scratch(alloc);
@@ -372,13 +389,13 @@ StatsStatus cophenet(ArrayRef<f64> z_col_major, usize num_merges, ArrayRef<f64> 
     for (usize i = 0; i < num_merges; ++i) {
         i32 ai32 = 0;
         i32 bi32 = 0;
-        if (!parse_node_id(z_col_major[0u * num_merges + i], n + i, ai32) ||
-            !parse_node_id(z_col_major[1u * num_merges + i], n + i, bi32) || ai32 == bi32) {
-            return StatsStatus::kInvalidArgument;
+        if (!parse_node_id(z(i, 0), n + i, ai32) || !parse_node_id(z(i, 1), n + i, bi32) ||
+            ai32 == bi32) {
+            return Error{ErrorCode::InvalidArgument};
         }
         const usize a_i = as<usize>(ai32);
         const usize b_i = as<usize>(bi32);
-        const f64 dist = z_col_major[2u * num_merges + i];
+        const f64 dist = z(i, 2);
         const usize newid = n + i;
         const Array<i32>& lhs = members[a_i];
         const Array<i32>& rhs = members[b_i];
@@ -408,12 +425,12 @@ StatsStatus cophenet(ArrayRef<f64> z_col_major, usize num_merges, ArrayRef<f64> 
         sy2 += dy * dy;
     }
     const f64 denom = keel::sqrt(sx2) * keel::sqrt(sy2);
-    out_corr = (denom > 0.0) ? clamp(sxy / denom, -1.0, 1.0) : 0.0;
+    const f64 corr = (denom > 0.0) ? clamp(sxy / denom, -1.0, 1.0) : 0.0;
 
     if (!out_dcoph.empty()) {
         for (usize i = 0; i < yn; ++i) out_dcoph[i] = dcoph[i];
     }
-    return StatsStatus::kOk;
+    return corr;
 }
 
 } // namespace keel::stats

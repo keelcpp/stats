@@ -22,11 +22,11 @@ inline f64 pinf() noexcept { return Limits<f64>::infinity(); }
 
 inline f64 rank_tail_from_lu(CorrTail tail, f64 lower, f64 upper) noexcept {
     switch (tail) {
-    case CorrTail::kLeft:
+    case CorrTail::Left:
         return min(1.0, lower);
-    case CorrTail::kRight:
+    case CorrTail::Right:
         return min(1.0, upper);
-    case CorrTail::kBoth:
+    case CorrTail::Both:
         return min(1.0, 2.0 * min(lower, upper));
     }
     return qnan();
@@ -146,15 +146,13 @@ inline f64 sq_dist(const f64* a, const f64* b, usize d) noexcept {
 // Tied Ranks
 // ============================================================================
 
-StatsStatus tiedrank(ArrayRef<f64> x, MutArrayRef<f64> out_ranks, f64& out_tieadj,
-                     Allocator* alloc) {
+Result<f64> tiedrank(ArrayRef<f64> x, MutArrayRef<f64> out_ranks, Allocator* alloc) {
     const usize n = x.size();
     if (out_ranks.size() < n) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
-    out_tieadj = 0.0;
     if (n == 0) {
-        return StatsStatus::kOk;
+        return 0.0;
     }
     ArenaTemp scratch = get_scratch(alloc);
     Array<Pair<f64, usize>> nz(scratch.allocator());
@@ -190,8 +188,7 @@ StatsStatus tiedrank(ArrayRef<f64> x, MutArrayRef<f64> out_ranks, f64& out_tiead
         }
         i = j;
     }
-    out_tieadj = tieadj;
-    return StatsStatus::kOk;
+    return tieadj;
 }
 
 // ============================================================================
@@ -205,33 +202,30 @@ f64 corr_pearson_pval(CorrTail tail, f64 r, usize n) noexcept {
     if (abs(r) >= 1.0) {
         const bool pos = (r > 0.0);
         switch (tail) {
-        case CorrTail::kBoth:
+        case CorrTail::Both:
             return 0.0;
-        case CorrTail::kRight:
+        case CorrTail::Right:
             return pos ? 0.0 : 1.0;
-        case CorrTail::kLeft:
+        case CorrTail::Left:
             return pos ? 1.0 : 0.0;
         }
     }
     const f64 df = as<f64>(n) - 2.0;
     const f64 t = r * sqrt(df / ((1.0 - r) * (1.0 + r)));
     switch (tail) {
-    case CorrTail::kBoth:
+    case CorrTail::Both:
         return min(1.0, 2.0 * t_cdf(-abs(t), df));
-    case CorrTail::kRight:
+    case CorrTail::Right:
         return min(1.0, t_cdf(-t, df));
-    case CorrTail::kLeft:
+    case CorrTail::Left:
         return min(1.0, t_cdf(t, df));
     }
     return qnan();
 }
 
-StatsStatus corr_kendall_exact_lu(f64 tau, usize n, f64& out_lower, f64& out_upper,
-                                  Allocator* alloc) {
+Result<TailBounds> corr_kendall_exact_lu(f64 tau, usize n, Allocator* alloc) {
     if (n < 2 || !is_finite(tau)) {
-        out_lower = qnan();
-        out_upper = qnan();
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 tau_c = clamp(tau, -1.0, 1.0);
     const usize d_max = n * (n - 1) / 2;
@@ -269,9 +263,7 @@ StatsStatus corr_kendall_exact_lu(f64 tau, usize n, f64& out_lower, f64& out_upp
     for (i64 d = d_obs; d < as<i64>(cur_len); ++d) {
         upper += prob[as<usize>(d)];
     }
-    out_lower = lower;
-    out_upper = upper;
-    return StatsStatus::kOk;
+    return TailBounds{lower, upper};
 }
 
 f64 corr_kendall_normal_pval(CorrTail tail, f64 tau, usize n) noexcept {
@@ -285,11 +277,11 @@ f64 corr_kendall_normal_pval(CorrTail tail, f64 tau, usize n) noexcept {
     const f64 z = 3.0 * tau * sqrt(nd * (nd - 1.0)) / sqrt(2.0 * (2.0 * nd + 5.0));
     const f64 phi = 0.5 * erfc(-z * kInvSqrt2);
     switch (tail) {
-    case CorrTail::kLeft:
+    case CorrTail::Left:
         return min(1.0, phi);
-    case CorrTail::kRight:
+    case CorrTail::Right:
         return min(1.0, 1.0 - phi);
-    case CorrTail::kBoth:
+    case CorrTail::Both:
         return min(1.0, 2.0 * min(phi, 1.0 - phi));
     }
     return qnan();
@@ -338,23 +330,21 @@ f64 corr_spearman_no_ties_pval(CorrTail tail, f64 rho, usize n, Allocator* alloc
     const f64 scale = 0.5 * n3c;
     const f64 d_stat = scale - as<f64>(round_i64(rho_c * scale));
     switch (tail) {
-    case CorrTail::kBoth:
+    case CorrTail::Both:
         return min(1.0, 2.0 * as89_upper(max(d_stat, n3c - d_stat), n, n3c));
-    case CorrTail::kLeft:
+    case CorrTail::Left:
         return as89_upper(d_stat, n, n3c);
-    case CorrTail::kRight:
+    case CorrTail::Right:
         return as89_upper(n3c - d_stat, n, n3c);
     }
     return qnan();
 }
 
-StatsStatus corr_spearman_exact_midrank_lu(ArrayRef<f64> xr, ArrayRef<f64> yr, f64 d_obs,
-                                         f64& out_lower, f64& out_upper, Allocator* alloc) {
+Result<TailBounds> corr_spearman_exact_midrank_lu(ArrayRef<f64> xr, ArrayRef<f64> yr, f64 d_obs,
+                                                  Allocator* alloc) {
     const usize n = xr.size();
     if (n == 0 || yr.size() < n) {
-        out_lower = qnan();
-        out_upper = qnan();
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     ArenaTemp scratch = get_scratch(alloc);
     Array<i32> perm(n, 0, scratch.allocator());
@@ -378,25 +368,23 @@ StatsStatus corr_spearman_exact_midrank_lu(ArrayRef<f64> xr, ArrayRef<f64> yr, f
         }
         ++total;
     } while (next_permutation(perm.begin(), perm.end()));
-    out_lower = as<f64>(le_cnt) / as<f64>(total);
-    out_upper = as<f64>(ge_cnt) / as<f64>(total);
-    return StatsStatus::kOk;
+    return TailBounds{as<f64>(le_cnt) / as<f64>(total), as<f64>(ge_cnt) / as<f64>(total)};
 }
 
 // ============================================================================
 // Outlier Detection: Grubbs & GESD
 // ============================================================================
 
-StatsStatus grubbs_outliers(ArrayRef<f64> x, f64 alpha, MutArrayRef<u8> out_mask,
-                            OutlierBounds& out_bounds, Allocator* alloc) {
+Result<OutlierBounds> grubbs_outliers(ArrayRef<f64> x, f64 alpha, MutArrayRef<u8> out_mask,
+                                      Allocator* alloc) {
     const usize n = x.size();
     if (out_mask.size() < n || !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
         out_mask[i] = 0;
     }
-    out_bounds = {qnan(), -pinf(), pinf()};
+    OutlierBounds out_bounds{qnan(), -pinf(), pinf()};
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> v(scratch.allocator());
@@ -407,7 +395,7 @@ StatsStatus grubbs_outliers(ArrayRef<f64> x, f64 alpha, MutArrayRef<u8> out_mask
         }
     }
     if (v.size() < 3) {
-        return StatsStatus::kOk;
+        return out_bounds;
     }
 
     f64 astd = 0.0;
@@ -454,19 +442,19 @@ StatsStatus grubbs_outliers(ArrayRef<f64> x, f64 alpha, MutArrayRef<u8> out_mask
     for (usize i = 0; i < n; ++i) {
         out_mask[i] = is_nan(x[i]) ? 0u : ((x[i] > out_bounds.hi || x[i] < out_bounds.lo) ? 1u : 0u);
     }
-    return StatsStatus::kOk;
+    return out_bounds;
 }
 
-StatsStatus gesd_outliers(ArrayRef<f64> x, f64 alpha, i64 max_outliers, MutArrayRef<u8> out_mask,
-                          OutlierBounds& out_bounds, Allocator* alloc) {
+Result<OutlierBounds> gesd_outliers(ArrayRef<f64> x, f64 alpha, i64 max_outliers,
+                                    MutArrayRef<u8> out_mask, Allocator* alloc) {
     const usize n = x.size();
     if (out_mask.size() < n || !(alpha > 0.0 && alpha < 1.0)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < n; ++i) {
         out_mask[i] = 0;
     }
-    out_bounds = {qnan(), -pinf(), pinf()};
+    OutlierBounds out_bounds{qnan(), -pinf(), pinf()};
 
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> v(scratch.allocator());
@@ -478,14 +466,14 @@ StatsStatus gesd_outliers(ArrayRef<f64> x, f64 alpha, i64 max_outliers, MutArray
     }
     const usize nv = v.size();
     if (nv < 3) {
-        return StatsStatus::kOk;
+        return out_bounds;
     }
     const usize maxo =
         (max_outliers >= 0) ? as<usize>(max_outliers) : as<usize>(ceil(0.1 * as<f64>(nv)));
     // Rosner's GESD requires at least 3 observations in the final test (dof = m - 2 >= 1).
     const usize rounds = min(nv - 2, maxo);
     if (rounds == 0) {
-        return StatsStatus::kOk;
+        return out_bounds;
     }
 
     Array<f64> amean(rounds, 0.0, scratch.allocator());
@@ -537,15 +525,22 @@ StatsStatus gesd_outliers(ArrayRef<f64> x, f64 alpha, i64 max_outliers, MutArray
     for (usize i = 0; i < n; ++i) {
         out_mask[i] = is_nan(x[i]) ? 0u : ((x[i] > out_bounds.hi || x[i] < out_bounds.lo) ? 1u : 0u);
     }
-    return StatsStatus::kOk;
+    return out_bounds;
 }
 
 // ============================================================================
 // 1-D Smoothing (Gaussian, Savitzky-Golay, LOWESS/LOESS) & Hampel Filter
 // ============================================================================
 
-void smooth_gaussian_strided(const f64* src, usize n, isize step, i64 kb, i64 kf, f64 sigma,
-                             bool omit_nan, f64* dst) noexcept {
+Error smooth_gaussian(StridedVecRef<f64> src, i64 kb, i64 kf, f64 sigma, bool omit_nan,
+                      MutStridedVecRef<f64> dst) noexcept {
+    const usize n = src.size();
+    if (dst.size() < n || kb < 0 || kf < 0 || !(sigma >= 0.0) || is_nan(sigma)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (n == 0) {
+        return Error::ok();
+    }
     const f64 inv2s2 = (sigma > 0.0) ? (1.0 / (2.0 * sigma * sigma)) : 0.0;
     const i64 n_i = as<i64>(n);
     for (i64 i = 0; i < n_i; ++i) {
@@ -554,22 +549,23 @@ void smooth_gaussian_strided(const f64* src, usize n, isize step, i64 kb, i64 kf
         f64 sw = 0.0;
         f64 ssum = 0.0;
         for (i64 j = lo; j <= hi; ++j) {
-            const f64 v = src[j * step];
+            const f64 v = src(as<usize>(j));
             if (omit_nan && is_nan(v)) {
                 continue;
             }
             const f64 dd = as<f64>(j - i);
-            const f64 wt = exp(-dd * dd * inv2s2);
+            const f64 wt = (sigma > 0.0) ? exp(-dd * dd * inv2s2) : ((j == i) ? 1.0 : 0.0);
             ssum += wt * v;
             sw += wt;
         }
-        dst[i * step] = (sw > 0.0) ? (ssum / sw) : qnan();
+        dst(as<usize>(i)) = (sw > 0.0) ? (ssum / sw) : qnan();
     }
+    return Error::ok();
 }
 
-StatsStatus smooth_sgolay_matrix(i32 frame_len, i32 deg, Array<f64>& out_b, Allocator* alloc) {
+Result<Array<f64>> smooth_sgolay_matrix(i32 frame_len, i32 deg, Allocator* alloc) {
     if (frame_len < 1 || (frame_len % 2) == 0 || deg < 0 || frame_len < deg + 1) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     const i32 p1 = deg + 1;
     const i32 m = (frame_len - 1) / 2;
@@ -611,7 +607,7 @@ StatsStatus smooth_sgolay_matrix(i32 frame_len, i32 deg, Array<f64>& out_b, Allo
             }
         }
         if (best == 0.0) {
-            return StatsStatus::kSingularMatrix;
+            return Error{ErrorCode::Singular};
         }
         if (piv != col) {
             for (i32 j = 0; j < w; ++j) {
@@ -638,7 +634,8 @@ StatsStatus smooth_sgolay_matrix(i32 frame_len, i32 deg, Array<f64>& out_b, Allo
         }
     }
 
-    out_b = Array<f64>(as<usize>(frame_len) * as<usize>(frame_len), 0.0, alloc);
+    const usize fl = as<usize>(frame_len);
+    Array<f64> out_b(fl * fl, 0.0, alloc);
     for (i32 i = 0; i < frame_len; ++i) {
         for (i32 j = 0; j < frame_len; ++j) {
             f64 s = 0.0;
@@ -649,21 +646,25 @@ StatsStatus smooth_sgolay_matrix(i32 frame_len, i32 deg, Array<f64>& out_b, Allo
                          ipow(as<f64>(j - m), b);
                 }
             }
-            out_b[as<usize>(i) * as<usize>(frame_len) + as<usize>(j)] = s;
+            out_b[as<usize>(j) * fl + as<usize>(i)] = s; // column-major
         }
     }
-    return StatsStatus::kOk;
+    return out_b;
 }
 
-void smooth_sgolay_strided(const f64* src, usize n, isize step, ArrayRef<f64> b_row_major,
-                           i32 frame_len, f64* dst) noexcept {
-    if (n == 0 || frame_len < 1 || as<usize>(frame_len) > n) {
-        return;
+Error smooth_sgolay(StridedVecRef<f64> src, MatRef<f64> b, MutStridedVecRef<f64> dst) noexcept {
+    const usize n = src.size();
+    if (dst.size() < n) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    const usize fl = as<usize>(frame_len);
-    if (fl > Limits<usize>::kMax / fl || b_row_major.size() < fl * fl) {
-        return;
+    if (n == 0) {
+        return b.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
     }
+    const usize fl = b.rows();
+    if (fl == 0 || b.cols() != fl || (fl % 2u) == 0u || fl > n) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    const i32 frame_len = as<i32>(fl);
     const i32 n_i = as<i32>(n);
     const i32 m = (frame_len - 1) / 2;
     for (i32 nn = 0; nn < n_i; ++nn) {
@@ -678,17 +679,19 @@ void smooth_sgolay_strided(const f64* src, usize n, isize step, ArrayRef<f64> b_
         }
         f64 s = 0.0;
         for (i32 j = 0; j < frame_len; ++j) {
-            s += b_row_major[as<usize>(row) * fl + as<usize>(j)] *
-                 src[as<isize>(base + j) * step];
+            s += b(as<usize>(row), as<usize>(j)) * src(as<usize>(base + j));
         }
-        dst[as<isize>(nn) * step] = s;
+        dst(as<usize>(nn)) = s;
     }
+    return Error::ok();
 }
 
-void smooth_local_regress_strided(const f64* src, usize n, isize step, i32 frame_len, i32 deg,
-                                  f64* dst) noexcept {
-    if (n == 0 || frame_len < 1 || as<usize>(frame_len) > n || deg < 0 || deg > 2) {
-        return;
+Error smooth_local_regress(StridedVecRef<f64> src, i32 frame_len, i32 deg,
+                           MutStridedVecRef<f64> dst) noexcept {
+    const usize n = src.size();
+    if (dst.size() < n || n == 0 || frame_len < 1 || as<usize>(frame_len) > n || deg < 0 ||
+        deg > 2) {
+        return Error{ErrorCode::InvalidArgument};
     }
     const i32 n_i = as<i32>(n);
     const i32 m = (frame_len - 1) / 2;
@@ -728,7 +731,7 @@ void smooth_local_regress_strided(const f64* src, usize n, isize step, i32 frame
             for (i32 k = 1; k < p; ++k) {
                 basis[k] = basis[k - 1] * as<f64>(j - i);
             }
-            const f64 yj = src[as<isize>(j) * step];
+            const f64 yj = src(as<usize>(j));
             for (i32 a = 0; a < p; ++a) {
                 atb[a] += w * basis[a] * yj;
                 for (i32 b = 0; b < p; ++b) {
@@ -782,24 +785,24 @@ void smooth_local_regress_strided(const f64* src, usize n, isize step, i32 frame
                 rhs[r] -= f * rhs[col];
             }
         }
-        dst[as<isize>(i) * step] =
-            ok ? rhs[0] : (ata[0] > 0.0 ? (atb[0] / ata[0]) : src[as<isize>(i) * step]);
+        dst(as<usize>(i)) =
+            ok ? rhs[0] : (ata[0] > 0.0 ? (atb[0] / ata[0]) : src(as<usize>(i)));
     }
+    return Error::ok();
 }
 
-StatsStatus hampel_1d(ArrayRef<f64> src, i32 k, f64 nsigmas, MutArrayRef<f64> dst,
-                      MutArrayRef<u8> mask, MutArrayRef<f64> median_out, MutArrayRef<f64> sigma_out,
-                      Allocator* alloc) {
+Error hampel_1d(ArrayRef<f64> src, i32 k, f64 nsigmas, MutArrayRef<f64> dst, MutArrayRef<u8> mask,
+                MutArrayRef<f64> median_out, MutArrayRef<f64> sigma_out, Allocator* alloc) {
     const usize n = src.size();
     if (k < 0 || !(nsigmas > 0.0) || dst.size() < n) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if ((!mask.empty() && mask.size() < n) || (!median_out.empty() && median_out.size() < n) ||
         (!sigma_out.empty() && sigma_out.size() < n)) {
-        return StatsStatus::kInvalidArgument;
+        return Error{ErrorCode::InvalidArgument};
     }
     if (n == 0) {
-        return StatsStatus::kOk;
+        return Error::ok();
     }
     ArenaTemp scratch = get_scratch(alloc);
     const usize max_len = min<usize>(n, as<usize>(k) * 2u + 1u);
@@ -847,22 +850,22 @@ StatsStatus hampel_1d(ArrayRef<f64> src, i32 k, f64 nsigmas, MutArrayRef<f64> ds
             sigma_out[ui] = sig;
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
 // Halton Quasi-Random Sequence
 // ============================================================================
 
-StatsStatus halton_net(usize n, usize d, i64 skip, i64 leap, bool rr2_scramble,
-                       MutArrayRef<f64> out_col_major, Allocator* alloc) {
-    if (d == 0 || skip < 0 || leap < 0 || (n > Limits<usize>::kMax / d) ||
-        out_col_major.size() < n * d) {
-        return StatsStatus::kInvalidArgument;
+Error halton_net(i64 skip, i64 leap, bool rr2_scramble, MutMatRef<f64> out, Allocator* alloc) {
+    if (skip < 0 || leap < 0) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (n == 0) {
-        return StatsStatus::kOk;
+    if (out.empty()) {
+        return Error::ok();
     }
+    const usize n = out.rows();
+    const usize d = out.cols();
     ArenaTemp scratch = get_scratch(alloc);
     const Array<i32> primes = first_primes(d, scratch.allocator());
     Array<Array<i32>> perms(scratch.allocator());
@@ -876,34 +879,43 @@ StatsStatus halton_net(usize n, usize d, i64 skip, i64 leap, bool rr2_scramble,
     for (usize row = 0; row < n; ++row) {
         const i64 idx = skip + as<i64>(row) * step;
         for (usize k = 0; k < d; ++k) {
-            out_col_major[row + k * n] =
-                radical_inverse(idx, primes[k], rr2_scramble ? &perms[k] : nullptr);
+            out(row, k) = radical_inverse(idx, primes[k], rr2_scramble ? &perms[k] : nullptr);
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 // ============================================================================
-// Lloyd K-Means Iteration
+// Lloyd K-Means Iteration (Column-Major X and Centroids)
 // ============================================================================
 
-StatsStatus kmeans_lloyd(ArrayRef<f64> x_row_major, usize n, usize d, i32 k,
-                         MutArrayRef<f64> centroids_row_major, i32 max_iter,
-                         MutArrayRef<i32> out_idx, MutArrayRef<f64> out_sumd, f64& out_total,
-                         Allocator* alloc) {
-    if (k < 1 || as<usize>(k) > n || d == 0 || x_row_major.size() < n * d ||
-        centroids_row_major.size() < as<usize>(k) * d || out_idx.size() < n ||
-        out_sumd.size() < as<usize>(k)) {
-        return StatsStatus::kInvalidArgument;
+Result<f64> kmeans_lloyd(MatRef<f64> x, i32 max_iter, MutMatRef<f64> centroids,
+                         MutArrayRef<i32> out_idx, MutArrayRef<f64> out_sumd, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize d = x.cols();
+    const usize ku = centroids.rows();
+    if (n == 0 || d == 0 || ku == 0 || ku > n || ku > as<usize>(Limits<i32>::kMax) ||
+        centroids.cols() != d || out_idx.size() < n || out_sumd.size() < ku) {
+        return Error{ErrorCode::InvalidArgument};
     }
     if (max_iter <= 0) {
         max_iter = 100;
     }
-    const usize ku = as<usize>(k);
+    const i32 k = as<i32>(ku);
     for (usize i = 0; i < n; ++i) {
         out_idx[i] = 0;
     }
+
     ArenaTemp scratch = get_scratch(alloc);
+    Array<f64> xv(n * d, 0.0, scratch.allocator());
+    Array<f64> cv(ku * d, 0.0, scratch.allocator());
+    for (usize i = 0; i < n; ++i) {
+        for (usize j = 0; j < d; ++j) xv[i * d + j] = x(i, j);
+    }
+    for (usize c = 0; c < ku; ++c) {
+        for (usize j = 0; j < d; ++j) cv[c * d + j] = centroids(c, j);
+    }
+
     Array<i32> counts(ku, 0, scratch.allocator());
     Array<f64> cnext(ku * d, 0.0, scratch.allocator());
 
@@ -912,11 +924,11 @@ StatsStatus kmeans_lloyd(ArrayRef<f64> x_row_major, usize n, usize d, i32 k,
         fill(counts.begin(), counts.end(), 0);
         fill(cnext.begin(), cnext.end(), 0.0);
         for (usize i = 0; i < n; ++i) {
-            const f64* xi = &x_row_major[i * d];
+            const f64* xi = &xv[i * d];
             i32 best = 0;
             f64 bd = pinf();
             for (i32 c = 0; c < k; ++c) {
-                const f64 dist = sq_dist(xi, &centroids_row_major[as<usize>(c) * d], d);
+                const f64 dist = sq_dist(xi, &cv[as<usize>(c) * d], d);
                 if (dist < bd) {
                     bd = dist;
                     best = c;
@@ -936,7 +948,7 @@ StatsStatus kmeans_lloyd(ArrayRef<f64> x_row_major, usize n, usize d, i32 k,
             if (counts[c] > 0) {
                 const f64 inv = 1.0 / as<f64>(counts[c]);
                 for (usize j = 0; j < d; ++j) {
-                    centroids_row_major[c * d + j] = cnext[c * d + j] * inv;
+                    cv[c * d + j] = cnext[c * d + j] * inv;
                 }
             }
         }
@@ -947,15 +959,18 @@ StatsStatus kmeans_lloyd(ArrayRef<f64> x_row_major, usize n, usize d, i32 k,
 
     for (usize c = 0; c < ku; ++c) {
         out_sumd[c] = 0.0;
+        for (usize j = 0; j < d; ++j) {
+            centroids(c, j) = cv[c * d + j];
+        }
     }
-    out_total = 0.0;
+    f64 out_total = 0.0;
     for (usize i = 0; i < n; ++i) {
         const usize c = as<usize>(out_idx[i]);
-        const f64 dist = sq_dist(&x_row_major[i * d], &centroids_row_major[c * d], d);
+        const f64 dist = sq_dist(&xv[i * d], &cv[c * d], d);
         out_sumd[c] += dist;
         out_total += dist;
     }
-    return StatsStatus::kOk;
+    return out_total;
 }
 
 } // namespace keel::stats

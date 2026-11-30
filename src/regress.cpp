@@ -84,17 +84,17 @@ inline f64 sigmoid(f64 x) noexcept {
 
 inline f64 inv_link(f64 e, GlmLink link) noexcept {
     switch (link) {
-        case GlmLink::kIdentity:
+        case GlmLink::Identity:
             return e;
-        case GlmLink::kLogit:
+        case GlmLink::Logit:
             return sigmoid(e);
-        case GlmLink::kLog:
+        case GlmLink::Log:
             return exp(clamp(e, -500.0, 500.0));
-        case GlmLink::kReciprocal: {
+        case GlmLink::Reciprocal: {
             const f64 r = (abs(e) > 1e-300) ? e : ((e < 0.0) ? -1e-300 : 1e-300);
             return 1.0 / r;
         }
-        case GlmLink::kProbit:
+        case GlmLink::Probit:
             return norm_cdf(e, 0.0, 1.0);
     }
     return e;
@@ -102,19 +102,19 @@ inline f64 inv_link(f64 e, GlmLink link) noexcept {
 
 inline f64 deta_dmu(f64 mu, GlmLink link) noexcept {
     switch (link) {
-        case GlmLink::kIdentity:
+        case GlmLink::Identity:
             return 1.0;
-        case GlmLink::kLogit: {
+        case GlmLink::Logit: {
             const f64 m = clamp(mu, 1e-12, 1.0 - 1e-12);
             return 1.0 / (m * (1.0 - m));
         }
-        case GlmLink::kLog:
+        case GlmLink::Log:
             return 1.0 / max(mu, 1e-12);
-        case GlmLink::kReciprocal: {
+        case GlmLink::Reciprocal: {
             const f64 m = (abs(mu) > 1e-300) ? mu : 1e-300;
             return -1.0 / (m * m);
         }
-        case GlmLink::kProbit: {
+        case GlmLink::Probit: {
             const f64 m = clamp(mu, 1e-12, 1.0 - 1e-12);
             const f64 z = norm_inv(m, 0.0, 1.0);
             const f64 phi = norm_pdf(z, 0.0, 1.0);
@@ -126,19 +126,19 @@ inline f64 deta_dmu(f64 mu, GlmLink link) noexcept {
 
 inline f64 variance_fn(f64 mu, GlmDist d) noexcept {
     switch (d) {
-        case GlmDist::kNormal:
+        case GlmDist::Normal:
             return 1.0;
-        case GlmDist::kBinomial: {
+        case GlmDist::Binomial: {
             const f64 m = clamp(mu, 1e-12, 1.0 - 1e-12);
             return m * (1.0 - m);
         }
-        case GlmDist::kPoisson:
+        case GlmDist::Poisson:
             return max(mu, 1e-12);
-        case GlmDist::kGamma: {
+        case GlmDist::Gamma: {
             const f64 m = max(mu, 1e-12);
             return m * m;
         }
-        case GlmDist::kInverseGaussian: {
+        case GlmDist::InverseGaussian: {
             const f64 m = max(mu, 1e-12);
             return m * m * m;
         }
@@ -148,14 +148,14 @@ inline f64 variance_fn(f64 mu, GlmDist d) noexcept {
 
 inline f64 initial_mu(f64 yi, GlmDist d) noexcept {
     switch (d) {
-        case GlmDist::kNormal:
+        case GlmDist::Normal:
             return yi;
-        case GlmDist::kBinomial:
+        case GlmDist::Binomial:
             return (clamp(yi, 0.0, 1.0) + 0.5) / 2.0;
-        case GlmDist::kPoisson:
+        case GlmDist::Poisson:
             return max(yi + 0.1, 0.1);
-        case GlmDist::kGamma:
-        case GlmDist::kInverseGaussian:
+        case GlmDist::Gamma:
+        case GlmDist::InverseGaussian:
             return max(yi, 0.1);
     }
     return yi;
@@ -163,11 +163,11 @@ inline f64 initial_mu(f64 yi, GlmDist d) noexcept {
 
 inline f64 dev_term(f64 y, f64 mu, GlmDist d) noexcept {
     switch (d) {
-        case GlmDist::kNormal: {
+        case GlmDist::Normal: {
             const f64 r = y - mu;
             return r * r;
         }
-        case GlmDist::kBinomial: {
+        case GlmDist::Binomial: {
             const f64 m = clamp(mu, 1e-12, 1.0 - 1e-12);
             const f64 yy = clamp(y, 0.0, 1.0);
             f64 t = 0.0;
@@ -175,18 +175,18 @@ inline f64 dev_term(f64 y, f64 mu, GlmDist d) noexcept {
             if (yy < 1.0) t += (1.0 - yy) * log((1.0 - yy) / (1.0 - m));
             return 2.0 * t;
         }
-        case GlmDist::kPoisson: {
+        case GlmDist::Poisson: {
             const f64 m = max(mu, 1e-12);
             const f64 yy = max(y, 0.0);
             const f64 term_y = (yy > 0.0) ? (yy * log(yy / m)) : 0.0;
             return 2.0 * (term_y - (yy - m));
         }
-        case GlmDist::kGamma: {
+        case GlmDist::Gamma: {
             const f64 m = max(mu, 1e-12);
             const f64 yy = max(y, 1e-12);
             return 2.0 * (-log(yy / m) + (yy - m) / m);
         }
-        case GlmDist::kInverseGaussian: {
+        case GlmDist::InverseGaussian: {
             const f64 m = max(mu, 1e-12);
             const f64 yy = max(y, 1e-12);
             const f64 r = yy - m;
@@ -198,42 +198,168 @@ inline f64 dev_term(f64 y, f64 mu, GlmDist d) noexcept {
 
 inline GlmLink canonical_link(GlmDist d) noexcept {
     switch (d) {
-        case GlmDist::kNormal:
-            return GlmLink::kIdentity;
-        case GlmDist::kBinomial:
-            return GlmLink::kLogit;
-        case GlmDist::kPoisson:
-            return GlmLink::kLog;
-        case GlmDist::kGamma:
-        case GlmDist::kInverseGaussian:
-            return GlmLink::kReciprocal;
+        case GlmDist::Normal:
+            return GlmLink::Identity;
+        case GlmDist::Binomial:
+            return GlmLink::Logit;
+        case GlmDist::Poisson:
+            return GlmLink::Log;
+        case GlmDist::Gamma:
+        case GlmDist::InverseGaussian:
+            return GlmLink::Reciprocal;
     }
-    return GlmLink::kIdentity;
+    return GlmLink::Identity;
+}
+
+Result<f64> lscov_impl(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> diag_weights,
+                       MatRef<f64> full_cov_v, MutArrayRef<f64> out_x, MutArrayRef<f64> out_stdx,
+                       MutMatRef<f64> out_s, Allocator* alloc) {
+    const usize n = a.rows();
+    const usize p = a.cols();
+    if (n == 0 || p == 0 || mul_overflows(p, p) || b.size() != n) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (out_x.size() != p || out_stdx.size() != p || out_s.rows() != p || out_s.cols() != p) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    const bool full_cov = !full_cov_v.empty();
+    const bool weighted = !diag_weights.empty();
+    if (full_cov && (full_cov_v.rows() != n || full_cov_v.cols() != n)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (weighted && diag_weights.size() != n) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (weighted) {
+        for (usize i = 0; i < n; ++i) {
+            if (!(diag_weights[i] >= 0.0) || !is_finite(diag_weights[i])) {
+                return Error{ErrorCode::InvalidArgument};
+            }
+        }
+    }
+
+    Array<f64> xtwx(p * p, 0.0, alloc);
+    Array<f64> xtwy(p, 0.0, alloc);
+    Array<f64> a_tilde(alloc);
+    Array<f64> b_tilde(alloc);
+
+    if (full_cov) {
+        if (mul_overflows(n, n)) return Error{ErrorCode::InvalidArgument};
+        Array<f64> V(n * n, 0.0, alloc);
+        for (usize j = 0; j < n; ++j) {
+            for (usize i = 0; i < n; ++i) {
+                const f64 vij = full_cov_v(i, j);
+                const f64 vji = full_cov_v(j, i);
+                if (!is_finite(vij) || abs(vij - vji) > 1e-10 * (1.0 + abs(vij))) {
+                    return Error{ErrorCode::InvalidArgument};
+                }
+                V[i + j * n] = 0.5 * (vij + vji);
+            }
+        }
+        Array<f64> lv(n * n, 0.0, alloc);
+        if (!cholesky_col(V.data(), lv.data(), n)) return Error{ErrorCode::InvalidArgument};
+
+        a_tilde.resize(n * p, 0.0);
+        b_tilde.resize(n, 0.0);
+        Array<f64> col_in(n, 0.0, alloc);
+        for (usize j = 0; j < p; ++j) {
+            for (usize i = 0; i < n; ++i) col_in[i] = a(i, j);
+            fwd_solve_col(lv.data(), a_tilde.data() + j * n, col_in.data(), n);
+        }
+        for (usize i = 0; i < n; ++i) col_in[i] = b[i];
+        fwd_solve_col(lv.data(), b_tilde.data(), col_in.data(), n);
+
+        for (usize i = 0; i < n; ++i) {
+            const f64 bi = b_tilde[i];
+            for (usize j = 0; j < p; ++j) {
+                const f64 xij = a_tilde[i + j * n];
+                xtwy[j] += xij * bi;
+                for (usize k = j; k < p; ++k) xtwx[k + j * p] += xij * a_tilde[i + k * n];
+            }
+        }
+    } else {
+        for (usize i = 0; i < n; ++i) {
+            const f64 wii = weighted ? diag_weights[i] : 1.0;
+            const f64 bi = b[i];
+            for (usize j = 0; j < p; ++j) {
+                const f64 xij = a(i, j);
+                xtwy[j] += wii * xij * bi;
+                for (usize k = j; k < p; ++k) xtwx[k + j * p] += wii * xij * a(i, k);
+            }
+        }
+    }
+    for (usize j = 0; j < p; ++j) {
+        for (usize k = 0; k < j; ++k) xtwx[k + j * p] = xtwx[j + k * p];
+    }
+
+    Array<f64> L(p * p, 0.0, alloc);
+    if (!cholesky_col(xtwx.data(), L.data(), p)) return Error{ErrorCode::Singular};
+
+    Array<f64> z(p, 0.0, alloc);
+    fwd_solve_col(L.data(), z.data(), xtwy.data(), p);
+    back_solve_col(L.data(), out_x.data(), z.data(), p);
+
+    f64 ssr_w = 0.0;
+    if (full_cov) {
+        for (usize i = 0; i < n; ++i) {
+            f64 pred = 0.0;
+            for (usize j = 0; j < p; ++j) pred += a_tilde[i + j * n] * out_x[j];
+            const f64 ri = b_tilde[i] - pred;
+            ssr_w += ri * ri;
+        }
+    } else {
+        for (usize i = 0; i < n; ++i) {
+            f64 pred = 0.0;
+            for (usize j = 0; j < p; ++j) pred += a(i, j) * out_x[j];
+            const f64 ri = b[i] - pred;
+            const f64 wii = weighted ? diag_weights[i] : 1.0;
+            ssr_w += wii * ri * ri;
+        }
+    }
+
+    const f64 df_err = as<f64>(n) - as<f64>(p);
+    const f64 out_mse = (df_err > 0.0) ? (ssr_w / df_err) : Limits<f64>::quiet_nan();
+
+    Array<f64> ej(p, 0.0, alloc);
+    Array<f64> zj(p, 0.0, alloc);
+    Array<f64> mj(p, 0.0, alloc);
+    for (usize j = 0; j < p; ++j) {
+        for (usize i = 0; i < p; ++i) ej[i] = 0.0;
+        ej[j] = 1.0;
+        fwd_solve_col(L.data(), zj.data(), ej.data(), p);
+        back_solve_col(L.data(), mj.data(), zj.data(), p);
+        for (usize i = 0; i < p; ++i) out_s(i, j) = out_mse * mj[i];
+    }
+    for (usize j = 0; j < p; ++j) {
+        const f64 v = out_s(j, j);
+        out_stdx[j] = is_nan(v) ? v : sqrt(max(v, 0.0));
+    }
+    return out_mse;
 }
 
 } // namespace
 
-StatsStatus regress(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p, f64 alpha,
-                    MutArrayRef<f64> out_beta, MutArrayRef<f64> out_bint_col_major,
-                    MutArrayRef<f64> out_r, MutArrayRef<f64> out_rint_col_major,
-                    RegressStats& out_stats, Allocator* alloc) {
-    if (n == 0 || p == 0 || !(alpha > 0.0 && alpha < 1.0) || mul_overflows(n, p) ||
-        mul_overflows(p, p) || y.size() != n || x_col_major.size() != n * p) {
-        return StatsStatus::kInvalidArgument;
+Result<RegressStats> regress(MatRef<f64> x, ArrayRef<f64> y, f64 alpha, MutArrayRef<f64> out_beta,
+                             MutMatRef<f64> out_bint, MutArrayRef<f64> out_r,
+                             MutMatRef<f64> out_rint, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize p = x.cols();
+    if (n == 0 || p == 0 || !(alpha > 0.0 && alpha < 1.0) || mul_overflows(p, p) || y.size() != n) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (out_beta.size() != p || out_bint_col_major.size() != 2 * p || out_r.size() != n ||
-        out_rint_col_major.size() != 2 * n) {
-        return StatsStatus::kInvalidArgument;
+    if (out_beta.size() != p || out_bint.rows() != p || out_bint.cols() != 2 || out_r.size() != n ||
+        out_rint.rows() != n || out_rint.cols() != 2) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     Array<f64> xtx(p * p, 0.0, alloc);
     Array<f64> xty(p, 0.0, alloc);
     for (usize j = 0; j < p; ++j) {
         for (usize i = 0; i < n; ++i) {
-            const f64 xij = x_col_major[i + j * n];
+            const f64 xij = x(i, j);
             xty[j] += xij * y[i];
             for (usize k = j; k < p; ++k) {
-                xtx[k + j * p] += xij * x_col_major[i + k * n];
+                xtx[k + j * p] += xij * x(i, k);
             }
         }
     }
@@ -242,7 +368,7 @@ StatsStatus regress(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p
     }
 
     Array<f64> L(p * p, 0.0, alloc);
-    if (!cholesky_col(xtx.data(), L.data(), p)) return StatsStatus::kSingularMatrix;
+    if (!cholesky_col(xtx.data(), L.data(), p)) return Error{ErrorCode::Singular};
 
     Array<f64> z(p, 0.0, alloc);
     fwd_solve_col(L.data(), z.data(), xty.data(), p);
@@ -251,7 +377,7 @@ StatsStatus regress(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p
     f64 ssr = 0.0;
     for (usize i = 0; i < n; ++i) {
         f64 pred = 0.0;
-        for (usize j = 0; j < p; ++j) pred += x_col_major[i + j * n] * out_beta[j];
+        for (usize j = 0; j < p; ++j) pred += x(i, j) * out_beta[j];
         const f64 ri = y[i] - pred;
         out_r[i] = ri;
         ssr += ri * ri;
@@ -280,8 +406,8 @@ StatsStatus regress(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p
     const f64 tcrit = (df_err > 0.0) ? t_inv(1.0 - alpha / 2.0, df_err) : 0.0;
     for (usize j = 0; j < p; ++j) {
         const f64 se = (!is_nan(sigma2) && inv_diag[j] > 0.0) ? sqrt(sigma2 * inv_diag[j]) : nan_v;
-        out_bint_col_major[j] = out_beta[j] - tcrit * se;
-        out_bint_col_major[j + p] = out_beta[j] + tcrit * se;
+        out_bint(j, 0) = out_beta[j] - tcrit * se;
+        out_bint(j, 1) = out_beta[j] + tcrit * se;
     }
 
     f64 y_mean = 0.0;
@@ -305,7 +431,7 @@ StatsStatus regress(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p
             p_f = max(0.0, 1.0 - f_cdf(f_stat, df_model, df_err));
         }
     }
-    out_stats = RegressStats{r2, f_stat, p_f, sigma2};
+    const RegressStats out_stats{r2, f_stat, p_f, sigma2};
 
     const f64 nu = df_err;
     const f64 rmse = (!is_nan(sigma2) && sigma2 > 0.0) ? sqrt(sigma2) : 0.0;
@@ -315,8 +441,8 @@ StatsStatus regress(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p
         f64 hii = 0.0;
         for (usize j = 0; j < p; ++j) {
             f64 row = 0.0;
-            for (usize k = 0; k < p; ++k) row += inv_mat[j + k * p] * x_col_major[i + k * n];
-            hii += x_col_major[i + j * n] * row;
+            for (usize k = 0; k < p; ++k) row += inv_mat[j + k * p] * x(i, k);
+            hii += x(i, j) * row;
         }
         const f64 one_minus_h = 1.0 - hii;
         f64 ser = 0.0;
@@ -330,148 +456,41 @@ StatsStatus regress(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p
                 ser = sqrt(one_minus_h) * rmse;
             }
         }
-        out_rint_col_major[i] = out_r[i] - tcrit_r * ser;
-        out_rint_col_major[i + n] = out_r[i] + tcrit_r * ser;
+        out_rint(i, 0) = out_r[i] - tcrit_r * ser;
+        out_rint(i, 1) = out_r[i] + tcrit_r * ser;
     }
 
-    return StatsStatus::kOk;
+    return out_stats;
 }
 
-StatsStatus lscov(ArrayRef<f64> a_col_major, ArrayRef<f64> b, usize n, usize p,
-                  ArrayRef<f64> weights, bool is_full_cov, MutArrayRef<f64> out_x,
-                  MutArrayRef<f64> out_stdx, f64& out_mse, MutArrayRef<f64> out_s_col_major,
-                  Allocator* alloc) {
-    if (n == 0 || p == 0 || mul_overflows(n, p) || mul_overflows(p, p) || b.size() != n ||
-        a_col_major.size() != n * p) {
-        return StatsStatus::kInvalidArgument;
-    }
-    if (out_x.size() != p || out_stdx.size() != p || out_s_col_major.size() != p * p) {
-        return StatsStatus::kInvalidArgument;
-    }
-    const bool weighted = !weights.empty();
-    const bool full_cov = weighted && is_full_cov;
-    if (full_cov && (mul_overflows(n, n) || weights.size() != n * n)) {
-        return StatsStatus::kInvalidArgument;
-    }
-    if (weighted && !full_cov && weights.size() != n) return StatsStatus::kInvalidArgument;
-    if (weighted && !full_cov) {
-        for (usize i = 0; i < n; ++i) {
-            if (!(weights[i] >= 0.0) || !is_finite(weights[i])) {
-                return StatsStatus::kInvalidArgument;
-            }
-        }
-    }
-
-    Array<f64> xtwx(p * p, 0.0, alloc);
-    Array<f64> xtwy(p, 0.0, alloc);
-    Array<f64> a_tilde(alloc);
-    Array<f64> b_tilde(alloc);
-
-    if (full_cov) {
-        Array<f64> V(n * n, 0.0, alloc);
-        for (usize j = 0; j < n; ++j) {
-            for (usize i = 0; i < n; ++i) {
-                const f64 vij = weights[i + j * n];
-                const f64 vji = weights[j + i * n];
-                if (!is_finite(vij) || abs(vij - vji) > 1e-10 * (1.0 + abs(vij))) {
-                    return StatsStatus::kInvalidArgument;
-                }
-                V[i + j * n] = 0.5 * (vij + vji);
-            }
-        }
-        Array<f64> lv(n * n, 0.0, alloc);
-        if (!cholesky_col(V.data(), lv.data(), n)) return StatsStatus::kInvalidArgument;
-
-        a_tilde.resize(n * p, 0.0);
-        b_tilde.resize(n, 0.0);
-        Array<f64> col_in(n, 0.0, alloc);
-        for (usize j = 0; j < p; ++j) {
-            for (usize i = 0; i < n; ++i) col_in[i] = a_col_major[i + j * n];
-            fwd_solve_col(lv.data(), a_tilde.data() + j * n, col_in.data(), n);
-        }
-        for (usize i = 0; i < n; ++i) col_in[i] = b[i];
-        fwd_solve_col(lv.data(), b_tilde.data(), col_in.data(), n);
-
-        for (usize i = 0; i < n; ++i) {
-            const f64 bi = b_tilde[i];
-            for (usize j = 0; j < p; ++j) {
-                const f64 xij = a_tilde[i + j * n];
-                xtwy[j] += xij * bi;
-                for (usize k = j; k < p; ++k) xtwx[k + j * p] += xij * a_tilde[i + k * n];
-            }
-        }
-    } else {
-        for (usize i = 0; i < n; ++i) {
-            const f64 wii = weighted ? weights[i] : 1.0;
-            const f64 bi = b[i];
-            for (usize j = 0; j < p; ++j) {
-                const f64 xij = a_col_major[i + j * n];
-                xtwy[j] += wii * xij * bi;
-                for (usize k = j; k < p; ++k) xtwx[k + j * p] += wii * xij * a_col_major[i + k * n];
-            }
-        }
-    }
-    for (usize j = 0; j < p; ++j) {
-        for (usize k = 0; k < j; ++k) xtwx[k + j * p] = xtwx[j + k * p];
-    }
-
-    Array<f64> L(p * p, 0.0, alloc);
-    if (!cholesky_col(xtwx.data(), L.data(), p)) return StatsStatus::kSingularMatrix;
-
-    Array<f64> z(p, 0.0, alloc);
-    fwd_solve_col(L.data(), z.data(), xtwy.data(), p);
-    back_solve_col(L.data(), out_x.data(), z.data(), p);
-
-    f64 ssr_w = 0.0;
-    if (full_cov) {
-        for (usize i = 0; i < n; ++i) {
-            f64 pred = 0.0;
-            for (usize j = 0; j < p; ++j) pred += a_tilde[i + j * n] * out_x[j];
-            const f64 ri = b_tilde[i] - pred;
-            ssr_w += ri * ri;
-        }
-    } else {
-        for (usize i = 0; i < n; ++i) {
-            f64 pred = 0.0;
-            for (usize j = 0; j < p; ++j) pred += a_col_major[i + j * n] * out_x[j];
-            const f64 ri = b[i] - pred;
-            const f64 wii = weighted ? weights[i] : 1.0;
-            ssr_w += wii * ri * ri;
-        }
-    }
-
-    const f64 df_err = as<f64>(n) - as<f64>(p);
-    out_mse = (df_err > 0.0) ? (ssr_w / df_err) : Limits<f64>::quiet_nan();
-
-    Array<f64> ej(p, 0.0, alloc);
-    Array<f64> zj(p, 0.0, alloc);
-    Array<f64> mj(p, 0.0, alloc);
-    for (usize j = 0; j < p; ++j) {
-        for (usize i = 0; i < p; ++i) ej[i] = 0.0;
-        ej[j] = 1.0;
-        fwd_solve_col(L.data(), zj.data(), ej.data(), p);
-        back_solve_col(L.data(), mj.data(), zj.data(), p);
-        for (usize i = 0; i < p; ++i) out_s_col_major[i + j * p] = out_mse * mj[i];
-    }
-    for (usize j = 0; j < p; ++j) {
-        const f64 v = out_s_col_major[j + j * p];
-        out_stdx[j] = is_nan(v) ? v : sqrt(max(v, 0.0));
-    }
-    return StatsStatus::kOk;
+Result<f64> lscov(MatRef<f64> a, ArrayRef<f64> b, MutArrayRef<f64> out_x,
+                  MutArrayRef<f64> out_stdx, MutMatRef<f64> out_s, Allocator* alloc) {
+    return lscov_impl(a, b, {}, {}, out_x, out_stdx, out_s, alloc);
 }
 
-StatsStatus ridge(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p,
-                  ArrayRef<f64> k_vals, bool scaled, MutArrayRef<f64> out_b_col_major,
-                  Allocator* alloc) {
+Result<f64> lscov(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> weights, MutArrayRef<f64> out_x,
+                  MutArrayRef<f64> out_stdx, MutMatRef<f64> out_s, Allocator* alloc) {
+    return lscov_impl(a, b, weights, {}, out_x, out_stdx, out_s, alloc);
+}
+
+Result<f64> lscov(MatRef<f64> a, ArrayRef<f64> b, MatRef<f64> cov_v, MutArrayRef<f64> out_x,
+                  MutArrayRef<f64> out_stdx, MutMatRef<f64> out_s, Allocator* alloc) {
+    if (cov_v.empty()) return Error{ErrorCode::InvalidArgument};
+    return lscov_impl(a, b, {}, cov_v, out_x, out_stdx, out_s, alloc);
+}
+
+Error ridge(MatRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> k_vals, bool scaled, MutMatRef<f64> out_b,
+            Allocator* alloc) {
+    const usize n = x.rows();
+    const usize p = x.cols();
     const usize nk = k_vals.size();
     const usize out_rows = scaled ? p : (p + 1);
-    if (n == 0 || p == 0 || nk == 0 || mul_overflows(n, p) || mul_overflows(p, p) ||
-        mul_overflows(out_rows, nk) || y.size() != n || x_col_major.size() != n * p ||
-        out_b_col_major.size() != out_rows * nk) {
-        return StatsStatus::kInvalidArgument;
+    if (n == 0 || p == 0 || nk == 0 || mul_overflows(p, p) || y.size() != n ||
+        out_b.rows() != out_rows || out_b.cols() != nk) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < nk; ++i) {
-        if (!(k_vals[i] >= 0.0) || !is_finite(k_vals[i])) return StatsStatus::kInvalidArgument;
+        if (!(k_vals[i] >= 0.0) || !is_finite(k_vals[i])) return Error{ErrorCode::InvalidArgument};
     }
 
     f64 y_mean = 0.0;
@@ -484,11 +503,11 @@ StatsStatus ridge(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p,
     Array<f64> x_std(p, 0.0, alloc);
     Array<f64> xs(n * p, 0.0, alloc);
     for (usize j = 0; j < p; ++j) {
-        for (usize i = 0; i < n; ++i) x_mean[j] += x_col_major[i + j * n];
+        for (usize i = 0; i < n; ++i) x_mean[j] += x(i, j);
         x_mean[j] /= as<f64>(n);
         f64 sq = 0.0;
         for (usize i = 0; i < n; ++i) {
-            const f64 d = x_col_major[i + j * n] - x_mean[j];
+            const f64 d = x(i, j) - x_mean[j];
             xs[i + j * n] = d;
             sq += d * d;
         }
@@ -522,40 +541,44 @@ StatsStatus ridge(ArrayRef<f64> y, ArrayRef<f64> x_col_major, usize n, usize p,
         const f64 k = k_vals[k_idx];
         for (usize j = 0; j < p * p; ++j) M[j] = xtx[j];
         for (usize j = 0; j < p; ++j) M[j + j * p] += k;
-        if (!cholesky_col(M.data(), L.data(), p)) return StatsStatus::kSingularMatrix;
+        if (!cholesky_col(M.data(), L.data(), p)) return Error{ErrorCode::Singular};
         fwd_solve_col(L.data(), z.data(), xty.data(), p);
         back_solve_col(L.data(), beta.data(), z.data(), p);
         if (scaled) {
-            for (usize j = 0; j < p; ++j) out_b_col_major[j + k_idx * out_rows] = beta[j];
+            for (usize j = 0; j < p; ++j) out_b(j, k_idx) = beta[j];
         } else {
             f64 intercept = y_mean;
             for (usize j = 0; j < p; ++j) {
                 const f64 bj = (x_std[j] > 0.0) ? (beta[j] / x_std[j]) : 0.0;
-                out_b_col_major[(j + 1) + k_idx * out_rows] = bj;
+                out_b(j + 1, k_idx) = bj;
                 intercept -= bj * x_mean[j];
             }
-            out_b_col_major[0 + k_idx * out_rows] = intercept;
+            out_b(0, k_idx) = intercept;
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus glmfit(ArrayRef<f64> x_col_major, ArrayRef<f64> y, usize n, usize p_in, GlmDist distr,
-                   GlmLink link, GlmFitOut& out, Allocator* alloc) {
+Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink link,
+                         Allocator* alloc) {
+    const usize n = y.size();
+    const usize p_in = x.empty() ? 0u : x.cols();
+    if (!x.empty() && x.rows() != n) {
+        return Error{ErrorCode::InvalidArgument};
+    }
     const usize p = p_in + 1;
-    if (n == 0 || mul_overflows(n, p) || mul_overflows(p, p) || y.size() != n ||
-        x_col_major.size() != n * p_in || n <= p) {
-        return StatsStatus::kInvalidArgument;
+    if (n == 0 || mul_overflows(n, p) || mul_overflows(p, p) || n <= p) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
-    if (link == GlmLink::kIdentity && distr != GlmDist::kNormal) {
+    if (link == GlmLink::Identity && distr != GlmDist::Normal) {
         link = canonical_link(distr);
     }
 
     Array<f64> xb(n * p, 0.0, alloc);
     for (usize i = 0; i < n; ++i) xb[i] = 1.0;
     for (usize j = 0; j < p_in; ++j) {
-        for (usize i = 0; i < n; ++i) xb[(j + 1) * n + i] = x_col_major[j * n + i];
+        for (usize i = 0; i < n; ++i) xb[(j + 1) * n + i] = x(i, j);
     }
 
     Array<f64> mu(n, 0.0, alloc);
@@ -563,21 +586,21 @@ StatsStatus glmfit(ArrayRef<f64> x_col_major, ArrayRef<f64> y, usize n, usize p_
     for (usize i = 0; i < n; ++i) {
         mu[i] = initial_mu(y[i], distr);
         switch (link) {
-            case GlmLink::kIdentity:
+            case GlmLink::Identity:
                 eta[i] = mu[i];
                 break;
-            case GlmLink::kLogit: {
+            case GlmLink::Logit: {
                 const f64 m = clamp(mu[i], 1e-12, 1.0 - 1e-12);
                 eta[i] = log(m / (1.0 - m));
                 break;
             }
-            case GlmLink::kLog:
+            case GlmLink::Log:
                 eta[i] = log(max(mu[i], 1e-12));
                 break;
-            case GlmLink::kReciprocal:
+            case GlmLink::Reciprocal:
                 eta[i] = 1.0 / max(mu[i], 1e-12);
                 break;
-            case GlmLink::kProbit: {
+            case GlmLink::Probit: {
                 const f64 m = clamp(mu[i], 1e-12, 1.0 - 1e-12);
                 eta[i] = norm_inv(m, 0.0, 1.0);
                 break;
@@ -612,7 +635,7 @@ StatsStatus glmfit(ArrayRef<f64> x_col_major, ArrayRef<f64> y, usize n, usize p_
             b[i] = s;
         }
         if (!gauss_solve_row(M.data(), b.data(), p)) {
-            if (it == 0) return StatsStatus::kSingularMatrix;
+            if (it == 0) return Error{ErrorCode::Singular};
             break;
         }
 
@@ -636,6 +659,7 @@ StatsStatus glmfit(ArrayRef<f64> x_col_major, ArrayRef<f64> y, usize n, usize p_
         if (it > 0 && max_step < kTol * max(max_beta, 1.0)) break;
     }
 
+    GlmFitOut out(alloc);
     f64 dev = 0.0;
     f64 pearson_chi2 = 0.0;
     out.wts.resize(n);
@@ -652,10 +676,10 @@ StatsStatus glmfit(ArrayRef<f64> x_col_major, ArrayRef<f64> y, usize n, usize p_
 
     const f64 dfe = as<f64>(n - p);
     const f64 sfit = sqrt(max(0.0, dev) / dfe);
-    const bool estdisp = (distr == GlmDist::kNormal || distr == GlmDist::kGamma ||
-                          distr == GlmDist::kInverseGaussian);
+    const bool estdisp = (distr == GlmDist::Normal || distr == GlmDist::Gamma ||
+                          distr == GlmDist::InverseGaussian);
     const f64 s_disp =
-        !estdisp ? 1.0 : ((distr == GlmDist::kNormal) ? sfit : sqrt(pearson_chi2 / dfe));
+        !estdisp ? 1.0 : ((distr == GlmDist::Normal) ? sfit : sqrt(pearson_chi2 / dfe));
 
     Array<f64> J(p * p, 0.0, alloc);
     for (usize i = 0; i < p; ++i) {
@@ -674,8 +698,7 @@ StatsStatus glmfit(ArrayRef<f64> x_col_major, ArrayRef<f64> y, usize n, usize p_
     out.s = s_disp;
     out.estdisp = estdisp;
 
-    out.covb.resize(p * p);
-    for (usize i = 0; i < p * p; ++i) out.covb[i] = 0.0;
+    out.covb.resize(p * p, 0.0);
     Array<f64> rhs(p, 0.0, alloc);
     for (usize col = 0; col < p; ++col) {
         for (usize i = 0; i < p * p; ++i) M[i] = J[i];
@@ -705,21 +728,27 @@ StatsStatus glmfit(ArrayRef<f64> x_col_major, ArrayRef<f64> y, usize n, usize p_
                 (sej > 0.0 && sek > 0.0) ? (out.covb[j + k * p] / (sej * sek)) : (j == k ? 1.0 : 0.0);
         }
     }
-    return StatsStatus::kOk;
+    return out;
 }
 
-StatsStatus glmval(ArrayRef<f64> beta, ArrayRef<f64> x_col_major, usize m, usize p_in,
-                   GlmLink link, MutArrayRef<f64> out_y) noexcept {
-    if (mul_overflows(m, p_in) || beta.size() != p_in + 1 || x_col_major.size() != m * p_in ||
-        out_y.size() != m) {
-        return StatsStatus::kInvalidArgument;
+Error glmval(ArrayRef<f64> beta, MatRef<f64> x, GlmLink link, MutArrayRef<f64> out_y) noexcept {
+    if (x.empty()) {
+        if (beta.size() != 1u) return Error{ErrorCode::InvalidArgument};
+        const f64 val = inv_link(beta[0], link);
+        for (usize i = 0; i < out_y.size(); ++i) out_y[i] = val;
+        return Error::ok();
+    }
+    const usize m = x.rows();
+    const usize p_in = x.cols();
+    if (beta.size() != p_in + 1u || out_y.size() != m) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < m; ++i) {
         f64 eta = beta[0];
-        for (usize j = 0; j < p_in; ++j) eta += x_col_major[j * m + i] * beta[j + 1];
+        for (usize j = 0; j < p_in; ++j) eta += x(i, j) * beta[j + 1];
         out_y[i] = inv_link(eta, link);
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::stats

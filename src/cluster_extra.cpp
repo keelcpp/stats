@@ -13,7 +13,7 @@ inline bool mul_overflows(usize a, usize b) noexcept {
 
 inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, f64 p) noexcept {
     switch (m) {
-        case DistanceMetric::kEuclidean: {
+        case DistanceMetric::Euclidean: {
             f64 scale = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 ad = abs(a[k] - b[k]);
@@ -29,7 +29,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
             }
             return scale * sqrt(s);
         }
-        case DistanceMetric::kSqEuclidean: {
+        case DistanceMetric::SqEuclidean: {
             f64 s = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 diff = a[k] - b[k];
@@ -37,12 +37,12 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
             }
             return s;
         }
-        case DistanceMetric::kCityblock: {
+        case DistanceMetric::Cityblock: {
             f64 s = 0.0;
             for (usize k = 0; k < d; ++k) s += abs(a[k] - b[k]);
             return s;
         }
-        case DistanceMetric::kChebychev: {
+        case DistanceMetric::Chebychev: {
             f64 mv = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 diff = abs(a[k] - b[k]);
@@ -51,7 +51,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
             }
             return mv;
         }
-        case DistanceMetric::kMinkowski: {
+        case DistanceMetric::Minkowski: {
             f64 scale = 0.0;
             for (usize k = 0; k < d; ++k) {
                 const f64 ad = abs(a[k] - b[k]);
@@ -64,7 +64,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
             for (usize k = 0; k < d; ++k) s += pow(abs(a[k] - b[k]) * inv_s, p);
             return scale * pow(s, 1.0 / p);
         }
-        case DistanceMetric::kCosine: {
+        case DistanceMetric::Cosine: {
             f64 xy = 0.0;
             f64 xx = 0.0;
             f64 yy = 0.0;
@@ -78,7 +78,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
             const f64 dist = 1.0 - xy / denom;
             return is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
         }
-        case DistanceMetric::kCorrelation: {
+        case DistanceMetric::Correlation: {
             if (d == 0) return Limits<f64>::quiet_nan();
             f64 ma = 0.0;
             f64 mb = 0.0;
@@ -103,7 +103,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
             const f64 dist = 1.0 - ab / denom;
             return is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
         }
-        case DistanceMetric::kHamming: {
+        case DistanceMetric::Hamming: {
             if (d == 0) return 0.0;
             usize diff = 0;
             for (usize k = 0; k < d; ++k) {
@@ -111,7 +111,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
             }
             return as<f64>(diff) / as<f64>(d);
         }
-        case DistanceMetric::kJaccard: {
+        case DistanceMetric::Jaccard: {
             usize diff = 0;
             usize considered = 0;
             for (usize k = 0; k < d; ++k) {
@@ -135,39 +135,41 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
     }
 }
 
-void col_to_row_major(ArrayRef<f64> x_col, usize n, usize d, Array<f64>& out_row) {
+void col_to_row_major(MatRef<f64> x, Array<f64>& out_row) {
+    const usize n = x.rows();
+    const usize d = x.cols();
     out_row.resize(n * d);
     for (usize r = 0; r < n; ++r) {
         for (usize c = 0; c < d; ++c) {
-            out_row[r * d + c] = x_col[c * n + r];
+            out_row[r * d + c] = x(r, c);
         }
     }
 }
 
 } // namespace
 
-StatsStatus kmedoids_pam_step(ArrayRef<f64> x_col_major, usize n, usize d,
-                              ArrayRef<i32> init_medoids, i32 max_iter, DistanceMetric metric,
-                              f64 minkowski_p, MutArrayRef<i32> out_idx,
-                              MutArrayRef<i32> out_medoids, MutArrayRef<f64> out_sumd,
-                              f64& out_total, i32& out_iters, Allocator* alloc) {
+Result<PamStepResult> kmedoids_pam_step(MatRef<f64> x, ArrayRef<i32> init_medoids, i32 max_iter,
+                                        DistanceMetric metric, f64 minkowski_p,
+                                        MutArrayRef<i32> out_idx, MutArrayRef<i32> out_medoids,
+                                        MutArrayRef<f64> out_sumd, Allocator* alloc) {
+    const usize n = x.rows();
+    const usize d = x.cols();
     const usize k_cnt = init_medoids.size();
-    if (n == 0 || d == 0 || k_cnt == 0 || k_cnt > n || mul_overflows(n, d) ||
-        x_col_major.size() != n * d || out_idx.size() != n || out_medoids.size() != k_cnt ||
-        out_sumd.size() != k_cnt) {
-        return StatsStatus::kInvalidArgument;
+    if (n == 0 || d == 0 || k_cnt == 0 || k_cnt > n || out_idx.size() != n ||
+        out_medoids.size() != k_cnt || out_sumd.size() != k_cnt) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (metric == DistanceMetric::kMinkowski && !(minkowski_p > 0.0)) {
-        return StatsStatus::kInvalidArgument;
+    if (metric == DistanceMetric::Minkowski && !(minkowski_p > 0.0)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     if (max_iter <= 0) max_iter = 100;
 
     Array<f64> xv(alloc);
-    col_to_row_major(x_col_major, n, d, xv);
+    col_to_row_major(x, xv);
 
     for (usize k = 0; k < k_cnt; ++k) {
         if (init_medoids[k] < 0 || as<usize>(init_medoids[k]) >= n) {
-            return StatsStatus::kInvalidArgument;
+            return Error{ErrorCode::InvalidArgument};
         }
         out_medoids[k] = init_medoids[k];
     }
@@ -253,34 +255,34 @@ StatsStatus kmedoids_pam_step(ArrayRef<f64> x_col_major, usize n, usize d,
             total += dist;
         }
     }
-    out_total = total;
-    out_iters = iters;
-    return StatsStatus::kOk;
+    return PamStepResult{total, iters};
 }
 
-StatsStatus dbscan(ArrayRef<f64> x_col_major, usize n, usize d, f64 eps, i32 minpts,
-                   DistanceMetric metric, f64 minkowski_p, bool precomputed,
-                   MutArrayRef<i32> out_labels, MutArrayRef<u8> out_core, Allocator* alloc) {
-    if (!(eps > 0.0) || out_labels.size() != n || out_core.size() != n) {
-        return StatsStatus::kInvalidArgument;
+Error dbscan(MatRef<f64> x, f64 eps, i32 minpts, DistanceMetric metric, f64 minkowski_p,
+             bool precomputed, MutArrayRef<i32> out_labels, MutArrayRef<u8> out_core,
+             Allocator* alloc) {
+    if (!(eps > 0.0)) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    if (!precomputed && metric == DistanceMetric::kMinkowski && !(minkowski_p > 0.0)) {
-        return StatsStatus::kInvalidArgument;
+    if (!precomputed && metric == DistanceMetric::Minkowski && !(minkowski_p > 0.0)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (x.empty()) {
+        return (out_labels.empty() && out_core.empty()) ? Error::ok()
+                                                        : Error{ErrorCode::InvalidArgument};
+    }
+    const usize n = x.rows();
+    const usize d = x.cols();
+    if (out_labels.size() != n || out_core.size() != n) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (precomputed && d != n) {
+        return Error{ErrorCode::InvalidArgument};
     }
     if (minpts <= 0) minpts = 1;
-    if (precomputed) {
-        if (mul_overflows(n, n) || x_col_major.size() != n * n) {
-            return StatsStatus::kInvalidArgument;
-        }
-    } else {
-        if (mul_overflows(n, d) || x_col_major.size() != n * d) {
-            return StatsStatus::kInvalidArgument;
-        }
-    }
-    if (n == 0) return StatsStatus::kOk;
 
     Array<f64> xv(alloc);
-    if (!precomputed) col_to_row_major(x_col_major, n, d, xv);
+    if (!precomputed) col_to_row_major(x, xv);
 
     auto neighbours = [&](usize i, Array<i32>& out) {
         out.clear();
@@ -289,19 +291,19 @@ StatsStatus dbscan(ArrayRef<f64> x_col_major, usize n, usize d, f64 eps, i32 min
                 out.push_back(as<i32>(j));
                 continue;
             }
-            const f64 dist = precomputed
-                                 ? x_col_major[j * n + i]
-                                 : dist_pair_row(&xv[i * d], &xv[j * d], d, metric, minkowski_p);
+            const f64 dist =
+                precomputed ? x(i, j) : dist_pair_row(&xv[i * d], &xv[j * d], d, metric, minkowski_p);
             if (dist <= eps) out.push_back(as<i32>(j));
         }
     };
 
+    constexpr i32 kUnvisited = -2;
     for (usize i = 0; i < n; ++i) {
-        out_labels[i] = 0;
+        out_labels[i] = kUnvisited;
         out_core[i] = 0;
     }
 
-    i32 cluster = 0;
+    i32 next_cluster = 0;
     Array<i32> nbrs(alloc);
     Array<i32> qn(alloc);
     Array<i32> seeds(alloc);
@@ -311,13 +313,13 @@ StatsStatus dbscan(ArrayRef<f64> x_col_major, usize n, usize d, f64 eps, i32 min
     seeds.reserve(n);
 
     for (usize i = 0; i < n; ++i) {
-        if (out_labels[i] != 0) continue;
+        if (out_labels[i] != kUnvisited) continue;
         neighbours(i, nbrs);
         if (as<i32>(nbrs.size()) < minpts) {
             out_labels[i] = -1;
             continue;
         }
-        ++cluster;
+        const i32 cluster = next_cluster++;
         out_labels[i] = cluster;
         out_core[i] = 1;
 
@@ -332,14 +334,15 @@ StatsStatus dbscan(ArrayRef<f64> x_col_major, usize n, usize d, f64 eps, i32 min
         for (usize s = 0; s < seeds.size(); ++s) {
             const usize qu = as<usize>(seeds[s]);
             if (out_labels[qu] == -1) out_labels[qu] = cluster;
-            if (out_labels[qu] != 0) continue;
+            if (out_labels[qu] != kUnvisited) continue;
             out_labels[qu] = cluster;
             neighbours(qu, qn);
             if (as<i32>(qn.size()) >= minpts) {
                 out_core[qu] = 1;
                 for (usize m = 0; m < qn.size(); ++m) {
                     const usize nbu = as<usize>(qn[m]);
-                    if ((out_labels[nbu] == 0 || out_labels[nbu] == -1) && !in_seeds[nbu]) {
+                    if ((out_labels[nbu] == kUnvisited || out_labels[nbu] == -1) &&
+                        !in_seeds[nbu]) {
                         in_seeds[nbu] = 1u;
                         seeds.push_back(qn[m]);
                     }
@@ -350,22 +353,24 @@ StatsStatus dbscan(ArrayRef<f64> x_col_major, usize n, usize d, f64 eps, i32 min
             in_seeds[as<usize>(seeds[s])] = 0u;
         }
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
-StatsStatus silhouette(ArrayRef<f64> x_col_major, usize n, usize d, ArrayRef<i32> labels,
-                       DistanceMetric metric, f64 minkowski_p, MutArrayRef<f64> out_s,
-                       Allocator* alloc) {
-    if (mul_overflows(n, d) || mul_overflows(n, n) || x_col_major.size() != n * d ||
-        labels.size() != n || out_s.size() != n) {
-        return StatsStatus::kInvalidArgument;
+Error silhouette(MatRef<f64> x, ArrayRef<i32> labels, DistanceMetric metric, f64 minkowski_p,
+                 MutArrayRef<f64> out_s, Allocator* alloc) {
+    if (x.empty()) {
+        return (labels.empty() && out_s.empty()) ? Error::ok()
+                                                 : Error{ErrorCode::InvalidArgument};
     }
-    if (n == 0) return StatsStatus::kOk;
+    const usize n = x.rows();
+    if (mul_overflows(n, n) || labels.size() != n || out_s.size() != n) {
+        return Error{ErrorCode::InvalidArgument};
+    }
 
-    Array<f64> dist_mat(n * n, 0.0, alloc);
-    const StatsStatus st = pdist2(x_col_major, n, x_col_major, n, d, metric, minkowski_p, {},
-                                  dist_mat.as_mut_ref(), alloc);
-    if (st != StatsStatus::kOk) return st;
+    Array<f64> dist_buf(n * n, 0.0, alloc);
+    MutMatRef<f64> dist_mat(dist_buf.as_mut_ref(), n, n);
+    const Error err = pdist2(x, x, metric, minkowski_p, {}, dist_mat, alloc);
+    if (err.is_err()) return err;
 
     // Group indices by sorted unique labels (CSR offsets).
     Array<i32> uniq(n, i32{0}, alloc);
@@ -404,7 +409,7 @@ StatsStatus silhouette(ArrayRef<f64> x_col_major, usize n, usize d, ArrayRef<i32
         f64 a = 0.0;
         for (usize pos = offsets[my_c]; pos < offsets[my_c + 1]; ++pos) {
             const usize j = members[pos];
-            if (j != i) a += dist_mat[i + j * n];
+            if (j != i) a += dist_mat(i, j);
         }
         a /= as<f64>(my_sz - 1);
 
@@ -414,7 +419,7 @@ StatsStatus silhouette(ArrayRef<f64> x_col_major, usize n, usize d, ArrayRef<i32
             if (cid == my_c) continue;
             f64 m = 0.0;
             for (usize pos = offsets[cid]; pos < offsets[cid + 1]; ++pos) {
-                m += dist_mat[i + members[pos] * n];
+                m += dist_mat(i, members[pos]);
             }
             m /= as<f64>(counts[cid]);
             if (is_nan(m)) {
@@ -430,7 +435,7 @@ StatsStatus silhouette(ArrayRef<f64> x_col_major, usize n, usize d, ArrayRef<i32
         const f64 denom = max(a, b);
         out_s[i] = (denom > 0.0) ? ((b - a) / denom) : 0.0;
     }
-    return StatsStatus::kOk;
+    return Error::ok();
 }
 
 } // namespace keel::stats

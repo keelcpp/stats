@@ -18,7 +18,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        4b37783925fe7af7a64daaff90f268df267fbbf3
+        GIT_TAG        cb3ae76d5e77343d164c51ddd2240ed1b891df9c
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -41,7 +41,7 @@ if(NOT TARGET keel::specfun)
     FetchContent_Declare(
         keel_specfun
         GIT_REPOSITORY https://github.com/keelcpp/specfun.git
-        GIT_TAG        d3b434907a48f85f3103ca0f547e5781ba37a497
+        GIT_TAG        87b6ca6a1c2fbaea883c3f4ecdaa732be14a232d
     )
     FetchContent_MakeAvailable(keel_specfun)
 endif()
@@ -64,7 +64,7 @@ if(NOT TARGET keel::linalg)
     FetchContent_Declare(
         keel_linalg
         GIT_REPOSITORY https://github.com/keelcpp/linalg.git
-        GIT_TAG        2482bbf57d8b8778b3a51301cdac0ee26f126f97
+        GIT_TAG        ddf5c96e83ede5ef644796a3bd22f8cc34c49a44
     )
     FetchContent_MakeAvailable(keel_linalg)
 endif()
@@ -87,7 +87,7 @@ if(NOT TARGET keel::random)
     FetchContent_Declare(
         keel_random
         GIT_REPOSITORY https://github.com/keelcpp/random.git
-        GIT_TAG        d7ae816aa9766b9df2109ec195e2b6b02c5c5370
+        GIT_TAG        05ba8c706381e7afd36ae8595a21c4fbd5edf54c
     )
     FetchContent_MakeAvailable(keel_random)
 endif()
@@ -147,6 +147,10 @@ else()
     endif()
 endif()
 
+if(KEEL_STATS_BUILD_TESTS)
+    enable_testing()
+endif()
+
 if(COMMAND keel_enforce_guidelines)
     keel_enforce_guidelines(keel_stats
         SCOPE ALL
@@ -188,8 +192,6 @@ install(FILES
 )
 
 if(KEEL_STATS_BUILD_TESTS)
-    enable_testing()
-
     add_executable(test_stats tests/test_stats.cpp)
     target_link_libraries(test_stats PRIVATE keel::stats)
     if(MSVC)
