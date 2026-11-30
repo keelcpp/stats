@@ -479,9 +479,9 @@ Result<f64> robustfit(MatRef<f64> x, ArrayRef<f64> y, RobustWeight weight, f64 t
         for (usize i = 0; i < n; ++i) {
             w[i] = robust_weight_val(weight, radj[i] / denom);
         }
-        copy_n(beta_prev.data(), beta.data(), p);
+        copy_n(beta.data(), p, beta_prev.data());
         if (!weighted_ls(x.data(), n, p, y.data(), w.data(), beta.data(), scratch.allocator())) {
-            copy_n(beta.data(), beta_prev.data(), p);
+            copy_n(beta_prev.data(), p, beta.data());
             break;
         }
 
@@ -496,7 +496,7 @@ Result<f64> robustfit(MatRef<f64> x, ArrayRef<f64> y, RobustWeight weight, f64 t
         }
     }
 
-    copy_n(out_beta.data(), beta.data(), p);
+    copy_n(beta.data(), p, out_beta.data());
     return s;
 }
 
@@ -560,7 +560,7 @@ Error robustcov(MatRef<f64> x, MutMatRef<f64> out_sigma, MutArrayRef<f64> out_mu
             break;
         }
         prev_keep.resize(h);
-        copy_n(prev_keep.data(), new_keep.data(), h);
+        copy_n(new_keep.data(), h, prev_keep.data());
         mean_cov_subset(x.data(), n, d, prev_keep.as_ref(), mu, cov, scratch.allocator());
     }
 
@@ -577,7 +577,7 @@ Error robustcov(MatRef<f64> x, MutMatRef<f64> out_sigma, MutArrayRef<f64> out_mu
             out_sigma(i, j) = cov[i * d + j];
         }
     }
-    copy_n(out_mu.data(), mu.data(), d);
+    copy_n(mu.data(), d, out_mu.data());
     return Error::ok();
 }
 

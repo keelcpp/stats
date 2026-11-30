@@ -1,6 +1,7 @@
 #include "keel/stats.h"
 
 #include "keel/algo.h"
+#include "keel/arena.h"
 #include "keel/math.h"
 
 namespace keel::stats {
@@ -164,7 +165,10 @@ Result<PamStepResult> kmedoids_pam_step(MatRef<f64> x, ArrayRef<i32> init_medoid
     }
     if (max_iter <= 0) max_iter = 100;
 
-    Array<f64> xv(alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
+    Array<f64> xv(sa);
     col_to_row_major(x, xv);
 
     for (usize k = 0; k < k_cnt; ++k) {
@@ -174,7 +178,7 @@ Result<PamStepResult> kmedoids_pam_step(MatRef<f64> x, ArrayRef<i32> init_medoid
         out_medoids[k] = init_medoids[k];
     }
 
-    Array<i32> members(alloc);
+    Array<i32> members(sa);
     members.reserve(n);
     i32 iters = 0;
     bool last_changed = false;
@@ -281,7 +285,10 @@ Error dbscan(MatRef<f64> x, f64 eps, i32 minpts, DistanceMetric metric, f64 mink
     }
     if (minpts <= 0) minpts = 1;
 
-    Array<f64> xv(alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
+    Array<f64> xv(sa);
     if (!precomputed) col_to_row_major(x, xv);
 
     auto neighbours = [&](usize i, Array<i32>& out) {
@@ -304,10 +311,10 @@ Error dbscan(MatRef<f64> x, f64 eps, i32 minpts, DistanceMetric metric, f64 mink
     }
 
     i32 next_cluster = 0;
-    Array<i32> nbrs(alloc);
-    Array<i32> qn(alloc);
-    Array<i32> seeds(alloc);
-    Array<u8> in_seeds(n, u8{0}, alloc);
+    Array<i32> nbrs(sa);
+    Array<i32> qn(sa);
+    Array<i32> seeds(sa);
+    Array<u8> in_seeds(n, u8{0}, sa);
     nbrs.reserve(64);
     qn.reserve(64);
     seeds.reserve(n);
@@ -367,13 +374,16 @@ Error silhouette(MatRef<f64> x, ArrayRef<i32> labels, DistanceMetric metric, f64
         return Error{ErrorCode::InvalidArgument};
     }
 
-    Array<f64> dist_buf(n * n, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
+    Array<f64> dist_buf(n * n, 0.0, sa);
     MutMatRef<f64> dist_mat(dist_buf.as_mut_ref(), n, n);
-    const Error err = pdist2(x, x, metric, minkowski_p, {}, dist_mat, alloc);
+    const Error err = pdist2(x, x, metric, minkowski_p, {}, dist_mat, sa);
     if (err.is_err()) return err;
 
     // Group indices by sorted unique labels (CSR offsets).
-    Array<i32> uniq(n, i32{0}, alloc);
+    Array<i32> uniq(n, i32{0}, sa);
     for (usize i = 0; i < n; ++i) uniq[i] = labels[i];
     keel::sort(uniq);
     usize K = 0;
@@ -382,18 +392,18 @@ Error silhouette(MatRef<f64> x, ArrayRef<i32> labels, DistanceMetric metric, f64
     }
     uniq.resize(K);
 
-    Array<usize> counts(K, usize{0}, alloc);
-    Array<usize> lbl_cid(n, usize{0}, alloc);
+    Array<usize> counts(K, usize{0}, sa);
+    Array<usize> lbl_cid(n, usize{0}, sa);
     for (usize i = 0; i < n; ++i) {
         const usize cid = keel::lower_bound(uniq.as_ref(), labels[i]);
         lbl_cid[i] = cid;
         counts[cid]++;
     }
-    Array<usize> offsets(K + 1, usize{0}, alloc);
+    Array<usize> offsets(K + 1, usize{0}, sa);
     for (usize c = 0; c < K; ++c) offsets[c + 1] = offsets[c] + counts[c];
-    Array<usize> cursor(K, usize{0}, alloc);
+    Array<usize> cursor(K, usize{0}, sa);
     for (usize c = 0; c < K; ++c) cursor[c] = offsets[c];
-    Array<usize> members(n, usize{0}, alloc);
+    Array<usize> members(n, usize{0}, sa);
     for (usize i = 0; i < n; ++i) {
         const usize cid = lbl_cid[i];
         members[cursor[cid]++] = i;

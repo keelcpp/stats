@@ -1,5 +1,6 @@
 #include "keel/stats.h"
 
+#include "keel/arena.h"
 #include "keel/math.h"
 
 namespace keel::stats {
@@ -238,14 +239,17 @@ Result<f64> lscov_impl(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> diag_weight
         }
     }
 
-    Array<f64> xtwx(p * p, 0.0, alloc);
-    Array<f64> xtwy(p, 0.0, alloc);
-    Array<f64> a_tilde(alloc);
-    Array<f64> b_tilde(alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
+    Array<f64> xtwx(p * p, 0.0, sa);
+    Array<f64> xtwy(p, 0.0, sa);
+    Array<f64> a_tilde(sa);
+    Array<f64> b_tilde(sa);
 
     if (full_cov) {
         if (mul_overflows(n, n)) return Error{ErrorCode::InvalidArgument};
-        Array<f64> V(n * n, 0.0, alloc);
+        Array<f64> V(n * n, 0.0, sa);
         for (usize j = 0; j < n; ++j) {
             for (usize i = 0; i < n; ++i) {
                 const f64 vij = full_cov_v(i, j);
@@ -256,12 +260,12 @@ Result<f64> lscov_impl(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> diag_weight
                 V[i + j * n] = 0.5 * (vij + vji);
             }
         }
-        Array<f64> lv(n * n, 0.0, alloc);
+        Array<f64> lv(n * n, 0.0, sa);
         if (!cholesky_col(V.data(), lv.data(), n)) return Error{ErrorCode::InvalidArgument};
 
         a_tilde.resize(n * p, 0.0);
         b_tilde.resize(n, 0.0);
-        Array<f64> col_in(n, 0.0, alloc);
+        Array<f64> col_in(n, 0.0, sa);
         for (usize j = 0; j < p; ++j) {
             for (usize i = 0; i < n; ++i) col_in[i] = a(i, j);
             fwd_solve_col(lv.data(), a_tilde.data() + j * n, col_in.data(), n);
@@ -292,10 +296,10 @@ Result<f64> lscov_impl(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> diag_weight
         for (usize k = 0; k < j; ++k) xtwx[k + j * p] = xtwx[j + k * p];
     }
 
-    Array<f64> L(p * p, 0.0, alloc);
+    Array<f64> L(p * p, 0.0, sa);
     if (!cholesky_col(xtwx.data(), L.data(), p)) return Error{ErrorCode::Singular};
 
-    Array<f64> z(p, 0.0, alloc);
+    Array<f64> z(p, 0.0, sa);
     fwd_solve_col(L.data(), z.data(), xtwy.data(), p);
     back_solve_col(L.data(), out_x.data(), z.data(), p);
 
@@ -320,9 +324,9 @@ Result<f64> lscov_impl(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> diag_weight
     const f64 df_err = as<f64>(n) - as<f64>(p);
     const f64 out_mse = (df_err > 0.0) ? (ssr_w / df_err) : Limits<f64>::quiet_nan();
 
-    Array<f64> ej(p, 0.0, alloc);
-    Array<f64> zj(p, 0.0, alloc);
-    Array<f64> mj(p, 0.0, alloc);
+    Array<f64> ej(p, 0.0, sa);
+    Array<f64> zj(p, 0.0, sa);
+    Array<f64> mj(p, 0.0, sa);
     for (usize j = 0; j < p; ++j) {
         for (usize i = 0; i < p; ++i) ej[i] = 0.0;
         ej[j] = 1.0;
@@ -352,8 +356,11 @@ Result<RegressStats> regress(MatRef<f64> x, ArrayRef<f64> y, f64 alpha, MutArray
         return Error{ErrorCode::InvalidArgument};
     }
 
-    Array<f64> xtx(p * p, 0.0, alloc);
-    Array<f64> xty(p, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
+    Array<f64> xtx(p * p, 0.0, sa);
+    Array<f64> xty(p, 0.0, sa);
     for (usize j = 0; j < p; ++j) {
         for (usize i = 0; i < n; ++i) {
             const f64 xij = x(i, j);
@@ -367,10 +374,10 @@ Result<RegressStats> regress(MatRef<f64> x, ArrayRef<f64> y, f64 alpha, MutArray
         for (usize k = 0; k < j; ++k) xtx[k + j * p] = xtx[j + k * p];
     }
 
-    Array<f64> L(p * p, 0.0, alloc);
+    Array<f64> L(p * p, 0.0, sa);
     if (!cholesky_col(xtx.data(), L.data(), p)) return Error{ErrorCode::Singular};
 
-    Array<f64> z(p, 0.0, alloc);
+    Array<f64> z(p, 0.0, sa);
     fwd_solve_col(L.data(), z.data(), xty.data(), p);
     back_solve_col(L.data(), out_beta.data(), z.data(), p);
 
@@ -387,12 +394,12 @@ Result<RegressStats> regress(MatRef<f64> x, ArrayRef<f64> y, f64 alpha, MutArray
     const f64 df_err = as<f64>(n) - as<f64>(p);
     const f64 sigma2 = (df_err > 0.0) ? (ssr / df_err) : nan_v;
 
-    Array<f64> inv_mat(p * p, 0.0, alloc);
-    Array<f64> inv_diag(p, 0.0, alloc);
+    Array<f64> inv_mat(p * p, 0.0, sa);
+    Array<f64> inv_diag(p, 0.0, sa);
     {
-        Array<f64> ej(p, 0.0, alloc);
-        Array<f64> zj(p, 0.0, alloc);
-        Array<f64> mj(p, 0.0, alloc);
+        Array<f64> ej(p, 0.0, sa);
+        Array<f64> zj(p, 0.0, sa);
+        Array<f64> mj(p, 0.0, sa);
         for (usize j = 0; j < p; ++j) {
             for (usize i = 0; i < p; ++i) ej[i] = 0.0;
             ej[j] = 1.0;
@@ -493,15 +500,18 @@ Error ridge(MatRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> k_vals, bool scaled, M
         if (!(k_vals[i] >= 0.0) || !is_finite(k_vals[i])) return Error{ErrorCode::InvalidArgument};
     }
 
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
     f64 y_mean = 0.0;
     for (usize i = 0; i < n; ++i) y_mean += y[i];
     y_mean /= as<f64>(n);
-    Array<f64> yc(n, 0.0, alloc);
+    Array<f64> yc(n, 0.0, sa);
     for (usize i = 0; i < n; ++i) yc[i] = y[i] - y_mean;
 
-    Array<f64> x_mean(p, 0.0, alloc);
-    Array<f64> x_std(p, 0.0, alloc);
-    Array<f64> xs(n * p, 0.0, alloc);
+    Array<f64> x_mean(p, 0.0, sa);
+    Array<f64> x_std(p, 0.0, sa);
+    Array<f64> xs(n * p, 0.0, sa);
     for (usize j = 0; j < p; ++j) {
         for (usize i = 0; i < n; ++i) x_mean[j] += x(i, j);
         x_mean[j] /= as<f64>(n);
@@ -518,8 +528,8 @@ Error ridge(MatRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> k_vals, bool scaled, M
         }
     }
 
-    Array<f64> xtx(p * p, 0.0, alloc);
-    Array<f64> xty(p, 0.0, alloc);
+    Array<f64> xtx(p * p, 0.0, sa);
+    Array<f64> xty(p, 0.0, sa);
     for (usize i = 0; i < n; ++i) {
         const f64 yi = yc[i];
         for (usize j = 0; j < p; ++j) {
@@ -532,10 +542,10 @@ Error ridge(MatRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> k_vals, bool scaled, M
         for (usize kk = 0; kk < j; ++kk) xtx[kk + j * p] = xtx[j + kk * p];
     }
 
-    Array<f64> M(p * p, 0.0, alloc);
-    Array<f64> L(p * p, 0.0, alloc);
-    Array<f64> beta(p, 0.0, alloc);
-    Array<f64> z(p, 0.0, alloc);
+    Array<f64> M(p * p, 0.0, sa);
+    Array<f64> L(p * p, 0.0, sa);
+    Array<f64> beta(p, 0.0, sa);
+    Array<f64> z(p, 0.0, sa);
 
     for (usize k_idx = 0; k_idx < nk; ++k_idx) {
         const f64 k = k_vals[k_idx];
@@ -575,14 +585,17 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
         link = canonical_link(distr);
     }
 
-    Array<f64> xb(n * p, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
+    Array<f64> xb(n * p, 0.0, sa);
     for (usize i = 0; i < n; ++i) xb[i] = 1.0;
     for (usize j = 0; j < p_in; ++j) {
         for (usize i = 0; i < n; ++i) xb[(j + 1) * n + i] = x(i, j);
     }
 
-    Array<f64> mu(n, 0.0, alloc);
-    Array<f64> eta(n, 0.0, alloc);
+    Array<f64> mu(n, 0.0, sa);
+    Array<f64> eta(n, 0.0, sa);
     for (usize i = 0; i < n; ++i) {
         mu[i] = initial_mu(y[i], distr);
         switch (link) {
@@ -608,12 +621,12 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
         }
     }
 
-    Array<f64> beta(p, 0.0, alloc);
-    Array<f64> beta_prev(p, 0.0, alloc);
-    Array<f64> z(n, 0.0, alloc);
-    Array<f64> w(n, 0.0, alloc);
-    Array<f64> M(p * p, 0.0, alloc);
-    Array<f64> b(p, 0.0, alloc);
+    Array<f64> beta(p, 0.0, sa);
+    Array<f64> beta_prev(p, 0.0, sa);
+    Array<f64> z(n, 0.0, sa);
+    Array<f64> w(n, 0.0, sa);
+    Array<f64> M(p * p, 0.0, sa);
+    Array<f64> b(p, 0.0, sa);
 
     constexpr i32 kMaxIter = 100;
     constexpr f64 kTol = 1e-8;
@@ -681,7 +694,7 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
     const f64 s_disp =
         !estdisp ? 1.0 : ((distr == GlmDist::Normal) ? sfit : sqrt(pearson_chi2 / dfe));
 
-    Array<f64> J(p * p, 0.0, alloc);
+    Array<f64> J(p * p, 0.0, sa);
     for (usize i = 0; i < p; ++i) {
         for (usize j = 0; j < p; ++j) {
             f64 acc = 0.0;
@@ -699,7 +712,7 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
     out.estdisp = estdisp;
 
     out.covb.resize(p * p, 0.0);
-    Array<f64> rhs(p, 0.0, alloc);
+    Array<f64> rhs(p, 0.0, sa);
     for (usize col = 0; col < p; ++col) {
         for (usize i = 0; i < p * p; ++i) M[i] = J[i];
         for (usize i = 0; i < p; ++i) rhs[i] = 0.0;

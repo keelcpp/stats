@@ -348,10 +348,13 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
         }
     }
 
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+
     // 1. Try positive-definite upper Cholesky R'*R = sigma.
-    Array<f64> chol_buf(n * n, 0.0, alloc);
+    Array<f64> chol_buf(n * n, 0.0, sa);
     if (linalg::cholesky_upper(sigma, MutMatRef<f64>(chol_buf.as_mut_ref(), n, n)).is_ok()) {
-        out.t = move(chol_buf);
+        out.t = Array<f64>(chol_buf.as_ref(), alloc);
         out.rows = n;
         out.cols = n;
         out.non_pd_count = 0;
@@ -359,18 +362,16 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
     }
 
     // 2. Fall back to symmetric eigendecomposition.
-    ArenaTemp scratch = get_scratch(alloc);
-    Array<f64> sym(n * n, 0.0, scratch.allocator());
+    Array<f64> sym(n * n, 0.0, sa);
     for (usize j = 0; j < n; ++j) {
         for (usize i = 0; i < n; ++i) {
             sym[i + j * n] = 0.5 * (sigma(i, j) + sigma(j, i));
         }
     }
-    Array<f64> evec(n * n, 0.0, scratch.allocator());
-    Array<f64> eval(n, 0.0, scratch.allocator());
+    Array<f64> evec(n * n, 0.0, sa);
+    Array<f64> eval(n, 0.0, sa);
     KEEL_TRY(linalg::eig_sym(MatRef<f64>(sym.as_ref(), n, n),
-                             MutMatRef<f64>(evec.as_mut_ref(), n, n), eval.as_mut_ref(),
-                             scratch.allocator()));
+                             MutMatRef<f64>(evec.as_mut_ref(), n, n), eval.as_mut_ref(), sa));
 
     f64 max_abs_d = 0.0;
     for (usize i = 0; i < n; ++i) {
@@ -391,7 +392,7 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
         return out;
     }
 
-    Array<usize> keep(scratch.allocator());
+    Array<usize> keep(sa);
     keep.reserve(n);
     for (usize i = 0; i < n; ++i) {
         if (eval[i] > tol) {
