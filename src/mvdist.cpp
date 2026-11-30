@@ -403,7 +403,17 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
     out.t = Array<f64>(r * n, 0.0, alloc);
     for (usize k = 0; k < r; ++k) {
         const usize col = keep[k];
-        const f64 s = sqrt(eval[col]);
+        usize max_j = 0;
+        f64 max_abs = -1.0;
+        for (usize j = 0; j < n; ++j) {
+            const f64 a = abs(evec[j + col * n]);
+            if (a > max_abs) {
+                max_abs = a;
+                max_j = j;
+            }
+        }
+        const f64 sign = (evec[max_j + col * n] < 0.0) ? -1.0 : 1.0;
+        const f64 s = sign * sqrt(eval[col]);
         for (usize j = 0; j < n; ++j) {
             out.t[k + j * r] = s * evec[j + col * n];
         }

@@ -563,6 +563,14 @@ void test_extra_distributions_and_fits() {
     auto logn_av = st::lognlike_with_avar(1.0, 0.5, xs);
     check(logn_av.is_ok() && logn_av.value().nll > 0.0 && logn_av.value().avar_view()(0, 0) > 0.0,
           "lognlike + avar");
+    // Far from MLE (det(I) < 0, indefinite but non-singular observed Fisher matrix):
+    const f64 far_xs[3] = {100.0, 200.0, 300.0};
+    auto logn_far = st::lognlike_with_avar(0.0, 10.0, far_xs);
+    check(logn_far.is_ok() && keel::is_finite(logn_far.value().nll) &&
+              keel::is_finite(logn_far.value().avar_view()(0, 0)) &&
+              keel::is_finite(logn_far.value().avar_view()(1, 1)) &&
+              logn_far.value().avar_view()(0, 1) == logn_far.value().avar_view()(1, 0),
+          "lognlike_with_avar indefinite non-singular Fisher");
     check(st::gamlike(2.0, 1.5, xs) > 0.0, "gamlike");
     const f64 udata[4] = {0.2, 0.4, 0.6, 0.8};
     check(keel::is_finite(st::betalike(2.0, 2.0, udata)), "betalike");
@@ -581,8 +589,17 @@ void test_mvdist_robust_canon_multcompare() {
     check(cc.is_ok() && cc.value().non_pd_count == 0 && cc.value().rows == 2, "cholcov PD");
     const f64 psd[4] = {1.0, 1.0, 1.0, 1.0};
     auto cc_psd = st::cholcov(MatRef<f64>(psd, 2, 2));
-    check(cc_psd.is_ok() && cc_psd.value().non_pd_count == 0 && cc_psd.value().rows == 1,
+    check(cc_psd.is_ok() && cc_psd.value().non_pd_count == 0 && cc_psd.value().rows == 1 &&
+              cc_psd.value().t[0] > 0.0 && cc_psd.value().t[1] > 0.0,
           "cholcov PSD rank 1");
+    const f64 psd42[4] = {4.0, 2.0, 2.0, 1.0};
+    auto cc_psd42 = st::cholcov(MatRef<f64>(psd42, 2, 2));
+    check(cc_psd42.is_ok() && cc_psd42.value().rows == 1 && cc_psd42.value().cols == 2,
+          "cholcov PSD [4 2; 2 1] shape");
+    if (cc_psd42.is_ok() && cc_psd42.value().t.size() == 2u) {
+        check_near(cc_psd42.value().t[0], 2.0, 1e-12, "cholcov PSD canonical sign t(0,0)=+2");
+        check_near(cc_psd42.value().t[1], 1.0, 1e-12, "cholcov PSD canonical sign t(0,1)=+1");
+    }
 
     f64 rmat[4] = {};
     f64 sig[2] = {};

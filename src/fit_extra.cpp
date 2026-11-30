@@ -574,12 +574,15 @@ Result<LognlikeResult> lognlike_with_avar(f64 mu, f64 sigma, ArrayRef<f64> x, Ar
         return Error{ErrorCode::InvalidArgument};
     }
     const f64 det = i00 * i11 - i01 * i01;
-    if (!(det > 0.0) || !is_finite(det)) {
+    if (det == 0.0 || !is_finite(det)) {
+        return Error{ErrorCode::Singular};
+    }
+    const f64 inv = 1.0 / det;
+    if (!is_finite(inv)) {
         return Error{ErrorCode::Singular};
     }
     LognlikeResult res{};
     res.nll = nl;
-    const f64 inv = 1.0 / det;
     res.avar[0] = i11 * inv;
     res.avar[1] = -i01 * inv;
     res.avar[2] = -i01 * inv;
