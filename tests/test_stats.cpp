@@ -89,8 +89,8 @@ void test_discrete_and_descriptive() {
     check_near(keel::stats::mean(xs), 4.0, 1e-15, "mean");
     check_near(keel::stats::var(xs, true), 1.6, 1e-15, "pop var");
     check_near(keel::stats::var(xs, false), 2.0, 1e-15, "sample var");
-    check_near(keel::stats::median(xs), 4.0, 1e-15, "median");
-    check_near(keel::stats::corrcoef(xs, xs), 1.0, 1e-14, "corrcoef self");
+    check_near(keel::stats::median(xs).value(), 4.0, 1e-15, "median");
+    check_near(keel::stats::corrcoef(xs, xs).value(), 1.0, 1e-14, "corrcoef self");
     check(keel::is_nan(keel::stats::mean({})), "empty mean is NaN");
 
     keel::f64 zs[5]{};
@@ -137,7 +137,7 @@ void test_distance_and_linkage() {
     const f64 ref_x[8] = {0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 1.0, 3.0};
     const f64 qry[2] = {0.75, 1.0}; // mean of ref_x
     f64 md2[1]{};
-    check(st::mahal_qr(MatRef<f64>(qry, 1, 2), MatRef<f64>(ref_x, 4, 2), md2).is_ok(),
+    check(st::mahal_qr(MatRef<f64>(ref_x, 4, 2), MatRef<f64>(qry, 1, 2), md2).is_ok(),
           "mahal_qr ok");
     check_near(md2[0], 0.0, 1e-12, "mahal_qr at mean == 0");
 }
@@ -240,7 +240,7 @@ void test_regress_pca_lda_cluster_tests() {
                         0.1, -0.1, 0.2, -0.2, 10.1, 9.9, 10.2, 9.8};
     const f64 grp[8] = {1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0};
     const f64 smp[4] = {0.05, 9.95, 0.0, 10.0};
-    auto lda = st::lda_classify(MatRef<f64>(smp, 2, 2), MatRef<f64>(tr, 8, 2), grp,
+    auto lda = st::lda_classify(MatRef<f64>(tr, 8, 2), grp, MatRef<f64>(smp, 2, 2),
                                 st::DiscrimType::Linear);
     check(lda.is_ok(), "lda ok");
     check_near(lda.value().pred[0], 1.0, 1e-12, "lda class 1");
@@ -288,7 +288,7 @@ void test_regress_pca_lda_cluster_tests() {
     check(ad.is_ok(), "adtest ok");
     check(ad.value().h == 0 && ad.value().p > 0.05, "adtest accepts normal sample");
 
-    auto dw = st::dwtest(r, MatRef<f64>(x_ols, 5, 2), true);
+    auto dw = st::dwtest(MatRef<f64>(x_ols, 5, 2), r, true);
     check(dw.is_ok(), "dwtest exact ok");
     check(dw.value().dw > 0.0 && dw.value().dw < 4.0 && dw.value().p_both >= 0.0 &&
               dw.value().p_both <= 1.0,
@@ -556,11 +556,12 @@ void test_extra_distributions_and_fits() {
     auto rf = st::raylfit(xs, 0.05);
     check(rf.is_ok() && rf.value().p1 > 0.0, "raylfit ok");
 
-    f64 avar1 = 0.0;
-    f64 avar2[4] = {};
     check(st::normlike(3.5, 1.5, xs) > 0.0, "normlike");
-    check(st::explike(3.5, xs, {}, {}, avar1) > 0.0 && avar1 > 0.0, "explike + avar");
-    check(st::lognlike(1.0, 0.5, xs, {}, {}, MutMatRef<f64>(avar2, 2, 2)) > 0.0 && avar2[0] > 0.0,
+    auto exp_av = st::explike_with_avar(3.5, xs);
+    check(exp_av.is_ok() && exp_av.value().nll > 0.0 && exp_av.value().avar > 0.0,
+          "explike + avar");
+    auto logn_av = st::lognlike_with_avar(1.0, 0.5, xs);
+    check(logn_av.is_ok() && logn_av.value().nll > 0.0 && logn_av.value().avar_view()(0, 0) > 0.0,
           "lognlike + avar");
     check(st::gamlike(2.0, 1.5, xs) > 0.0, "gamlike");
     const f64 udata[4] = {0.2, 0.4, 0.6, 0.8};
@@ -595,13 +596,13 @@ void test_mvdist_robust_canon_multcompare() {
     const f64 neg_inf[3] = {-keel::Limits<f64>::infinity(), -keel::Limits<f64>::infinity(),
                             -keel::Limits<f64>::infinity()};
     const f64 zeros3[3] = {0.0, 0.0, 0.0};
-    const f64 p3 = st::genz_sov_mvncdf(MatRef<f64>(eye3, 3, 3), neg_inf, zeros3, 4000, 1e-4);
+    const f64 p3 = st::genz_sov_mvncdf(MatRef<f64>(eye3, 3, 3), neg_inf, zeros3, 4000, 1e-4).value();
     check_near(p3, 0.125, 1e-3, "genz_sov_mvncdf orthant");
 
     const f64 eye2[4] = {1, 0, 0, 1};
     const f64 lo2[2] = {-100.0, -100.0};
     const f64 hi2[2] = {0.0, 0.0};
-    const f64 pt2 = st::mvtcdf_mc(MatRef<f64>(eye2, 2, 2), 10.0, lo2, hi2, 10000);
+    const f64 pt2 = st::mvtcdf_mc(MatRef<f64>(eye2, 2, 2), 10.0, lo2, hi2, 10000).value();
     check_near(pt2, 0.25, 0.02, "mvtcdf_mc orthant");
 
     // 3. robustfit & robustcov
@@ -626,8 +627,8 @@ void test_mvdist_robust_canon_multcompare() {
     const f64 xpc[12] = {1, 2, 3, 4, 5, 6, 2, 1, 4, 3, 6, 5}; // 6 x 2
     const f64 ypc[6] = {3, 4, 7, 8, 11, 12};                  // 6 x 1
     f64 r_pc[2] = {};
-    check(st::partialcorri(MatRef<f64>(ypc, 6, 1), MatRef<f64>(xpc, 6, 2), {},
-                           MutMatRef<f64>(r_pc, 1, 2))
+    check(st::partialcorri(MatRef<f64>(xpc, 6, 2), MatRef<f64>(ypc, 6, 1), {},
+                           MutMatRef<f64>(r_pc, 2, 1))
               .is_ok(),
           "partialcorri ok");
     check(r_pc[0] > 0.9, "partialcorri strong positive");
@@ -672,7 +673,7 @@ void test_ranks_outliers_smoothing_qmc_kmeans() {
     auto klu = st::corr_kendall_exact_lu(1.0, 5);
     check(klu.is_ok(), "kendall exact ok");
     check_near(klu.value().lower, 1.0 / 120.0, 1e-12, "kendall exact tau=1 n=5");
-    const f64 sp_p = st::corr_spearman_no_ties_pval(st::CorrTail::Both, 0.9, 15);
+    const f64 sp_p = st::corr_spearman_no_ties_pval(st::CorrTail::Both, 0.9, 15).value();
     check(sp_p > 0.0 && sp_p < 0.002, "spearman AS89");
 
     // 3. grubbs & gesd outliers
@@ -790,6 +791,13 @@ void test_hardening_regressions() {
     // 4. Descriptive edge cases
     const f64 one_nan[1] = {nan};
     check(is_nan(st::var(one_nan, true)), "var([NaN], pop) is NaN");
+    check(st::cov({}, {}).error().code == ErrorCode::InvalidArgument,
+          "cov empty -> InvalidArgument");
+    const f64 const_v[3] = {5.0, 5.0, 5.0};
+    check(st::corrcoef(const_v, const_v).error().code == ErrorCode::Singular,
+          "corrcoef zero variance -> Singular");
+    check(st::quantile(const_v, 1.5).error().code == ErrorCode::InvalidArgument,
+          "quantile p>1 -> InvalidArgument");
     const f64 big_x[4] = {1e150, 2e150, 3e150, 5e150};
     check(is_finite(st::skewness(big_x, false)), "skewness large scale finite");
     check(is_finite(st::kurtosis(big_x, false)), "kurtosis large scale finite");
@@ -912,8 +920,8 @@ void test_hardening_regressions() {
     check(is_nan(st::gevlike(0.5, 1.0, 0.0, gev_viol)), "gevlike support violation -> NaN");
 
     // 11. Spearman small-n tail orientation, Grubbs n<3, GESD DOF, smoothers OOB, halton_net
-    const f64 sp_right = st::corr_spearman_no_ties_pval(st::CorrTail::Right, 0.942857142857, 6);
-    const f64 sp_left = st::corr_spearman_no_ties_pval(st::CorrTail::Left, 0.942857142857, 6);
+    const f64 sp_right = st::corr_spearman_no_ties_pval(st::CorrTail::Right, 0.942857142857, 6).value();
+    const f64 sp_left = st::corr_spearman_no_ties_pval(st::CorrTail::Left, 0.942857142857, 6).value();
     check(sp_right < 0.02 && sp_left > 0.98, "spearman n<10 right vs left tail orientation");
 
     const f64 g2[2] = {10.0, 20.0};
@@ -956,7 +964,7 @@ void test_hardening_regressions() {
           "adtest cv varies with alpha");
     const f64 dwr[5] = {0.1, -0.1, 0.1, -0.1, 0.0};
     const f64 dwx[10] = {1, 1, 1, 1, 1, 1, 2, 3, 4, 5};
-    auto dw_ap = st::dwtest(dwr, MatRef<f64>(dwx, 5, 2), false);
+    auto dw_ap = st::dwtest(MatRef<f64>(dwx, 5, 2), dwr, false);
     check(dw_ap.is_ok(), "dwtest approx ok");
     check_near(dw_ap.value().p_both, 0.21510439330176645, 1e-12, "dwtest approx matches MATLAB");
 }
@@ -1059,11 +1067,11 @@ void dump_reference() {
     const f64 dx[8] = {1.2, 2.5, 2.5, 4.0, 5.3, 7.1, 8.9, 12.4};
     const f64 dy[8] = {2.1, 3.0, 4.2, 5.1, 6.8, 7.5, 10.2, 11.9};
     const f64 desc[13] = {
-        st::mean(dx),           st::var(dx, false),      st::var(dx, true),
-        st::stddev(dx, false),  st::skewness(dx, false), st::skewness(dx, true),
-        st::kurtosis(dx, false), st::kurtosis(dx, true), st::cov(dx, dy, false),
-        st::corrcoef(dx, dy),   st::quantile(dx, 0.35),  st::median(dx),
-        st::iqr(dx)};
+        st::mean(dx),                    st::var(dx, false),            st::var(dx, true),
+        st::stddev(dx, false),           st::skewness(dx, false),       st::skewness(dx, true),
+        st::kurtosis(dx, false),         st::kurtosis(dx, true),        st::cov(dx, dy, false).value(),
+        st::corrcoef(dx, dy).value(),    st::quantile(dx, 0.35).value(), st::median(dx).value(),
+        st::iqr(dx).value()};
     print_vec("DESC_BASIC", desc);
 
     // 4. Pairwise distances (4 x 3 col-major)
@@ -1098,7 +1106,7 @@ void dump_reference() {
     const f64 mx_ref[10] = {1.0, 2.0, 3.0, 4.0, 6.0, 2.0, 1.0, 4.0, 3.0, 7.0}; // 5x2 col-major
     const f64 my_qry[4] = {2.5, 5.0, 3.0, 1.0};                               // 2x2 col-major
     f64 md2[2]{};
-    (void)st::mahal_qr(MatRef<f64>(my_qry, 2, 2), MatRef<f64>(mx_ref, 5, 2), md2);
+    (void)st::mahal_qr(MatRef<f64>(mx_ref, 5, 2), MatRef<f64>(my_qry, 2, 2), md2);
     print_vec("MAHAL_QR", md2);
 
     // 5. Linkage, cophenet, inconsistent, silhouette
@@ -1331,8 +1339,8 @@ void dump_reference() {
 
     const f64 dw_r[5] = {0.1, -0.1, 0.1, -0.1, 0.0};
     const f64 dw_x[10] = {1, 1, 1, 1, 1, 1, 2, 3, 4, 5};
-    const auto dw_ex = st::dwtest(dw_r, MatRef<f64>(dw_x, 5, 2), true).value();
-    const auto dw_ap = st::dwtest(dw_r, MatRef<f64>(dw_x, 5, 2), false).value();
+    const auto dw_ex = st::dwtest(MatRef<f64>(dw_x, 5, 2), dw_r, true).value();
+    const auto dw_ap = st::dwtest(MatRef<f64>(dw_x, 5, 2), dw_r, false).value();
     const f64 dwe_arr[2] = {dw_ex.dw, dw_ex.p_both};
     const f64 dwa_arr[2] = {dw_ap.dw, dw_ap.p_both};
     print_vec("DWTEST_EX", dwe_arr);
@@ -1434,8 +1442,8 @@ void dump_reference() {
     const f64 cpv[4] = {
         st::corr_pearson_pval(st::CorrTail::Both, 0.75, 12),
         st::corr_kendall_normal_pval(st::CorrTail::Both, 0.5, 12),
-        st::corr_spearman_no_ties_pval(st::CorrTail::Both, 0.85, 15),
-        st::corr_spearman_no_ties_pval(st::CorrTail::Right, 0.8285714285714286, 6)};
+        st::corr_spearman_no_ties_pval(st::CorrTail::Both, 0.85, 15).value(),
+        st::corr_spearman_no_ties_pval(st::CorrTail::Right, 0.8285714285714286, 6).value()};
     print_vec("CORR_PVALS", cpv);
 
     f64 hnet[8]{};

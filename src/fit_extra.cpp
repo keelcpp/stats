@@ -43,37 +43,24 @@ inline f64 z_norm_crit(f64 alpha) noexcept {
     return -norm_inv(0.5 * alpha, 0.0, 1.0);
 }
 
-f64 explike_impl(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
-                 f64* avar_out) noexcept {
+f64 explike_impl(f64 mu, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
     const f64 nanv = qnan();
     const usize n = x.size();
     if (n == 0) {
-        if (avar_out) {
-            *avar_out = nanv;
-        }
         return 0.0;
     }
     if (!(mu > 0.0)) {
-        if (avar_out) {
-            *avar_out = nanv;
-        }
         return nanv;
     }
     const bool use_c = !cens.empty();
     const bool use_f = !freq.empty();
     if ((use_c && cens.size() != n) || (use_f && freq.size() != n)) {
-        if (avar_out) {
-            *avar_out = nanv;
-        }
         return nanv;
     }
     const f64 inv_mu = 1.0 / mu;
-    const f64 inv_mu2 = inv_mu * inv_mu;
-    const f64 inv_mu3 = inv_mu2 * inv_mu;
     const f64 log_mu = log(mu);
 
     f64 nl = 0.0;
-    f64 info = 0.0;
     bool any = false;
     for (usize i = 0; i < n; ++i) {
         const f64 w = use_f ? freq[i] : 1.0;
@@ -82,23 +69,15 @@ f64 explike_impl(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq
         }
         const f64 xi = x[i];
         if (!(xi >= 0.0)) {
-            if (avar_out) {
-                *avar_out = nanv;
-            }
             return nanv;
         }
         any = true;
-        const bool is_cens = use_c && (cens[i] != 0.0);
+        const bool is_cens = use_c && (cens[i] != 0u);
         if (is_cens) {
             nl += w * (xi * inv_mu);
-            info += w * (2.0 * xi * inv_mu3);
         } else {
             nl += w * (log_mu + xi * inv_mu);
-            info += w * (-inv_mu2 + 2.0 * xi * inv_mu3);
         }
-    }
-    if (avar_out) {
-        *avar_out = (!any || info == 0.0 || !is_finite(info)) ? nanv : (1.0 / info);
     }
     return any ? nl : 0.0;
 }
@@ -283,7 +262,7 @@ Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> fre
     return out;
 }
 
-Result<Fit1Result> expfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
+Result<Fit1Result> expfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq,
                           f64 alpha) noexcept {
     const usize n = x.size();
     if (n == 0 || !(alpha > 0.0 && alpha < 1.0)) {
@@ -307,7 +286,7 @@ Result<Fit1Result> expfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
         if (!(fi >= 0.0) || !is_finite(fi)) {
             return Error{ErrorCode::InvalidArgument};
         }
-        const f64 ci = (has_c && cens[i] != 0.0) ? 1.0 : 0.0;
+        const f64 ci = (has_c && cens[i] != 0u) ? 1.0 : 0.0;
         total_t += fi * x[i];
         events_d += fi * (1.0 - ci);
     }
@@ -399,7 +378,7 @@ Result<Fit1Result> raylfit(ArrayRef<f64> x, f64 alpha) noexcept {
 // Negative Log-Likelihoods
 // ============================================================================
 
-f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq) noexcept {
+f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
     const usize n = x.size();
     if (n == 0) {
         return 0.0;
@@ -427,7 +406,7 @@ f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f6
             return qnan();
         }
         const f64 d = xi - mu;
-        const bool is_cens = use_c && (cens[i] != 0.0);
+        const bool is_cens = use_c && (cens[i] != 0u);
         if (is_cens) {
             nl += w * neg_log_norm_surv(d * inv_s);
         } else {
@@ -437,42 +416,114 @@ f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f6
     return nl;
 }
 
-f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq) noexcept {
-    return explike_impl(mu, x, cens, freq, nullptr);
+f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
+    return explike_impl(mu, x, cens, freq);
 }
 
-f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
-            f64& out_avar) noexcept {
-    return explike_impl(mu, x, cens, freq, &out_avar);
-}
-
-f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
-             MutMatRef<f64> out_avar) noexcept {
-    const f64 nanv = qnan();
-    const bool want_avar = !out_avar.empty();
-    auto set_avar_nan = [&]() {
-        if (want_avar) {
-            out_avar.fill(nanv);
-        }
-    };
-    if (want_avar && (out_avar.rows() != 2u || out_avar.cols() != 2u)) {
-        set_avar_nan();
-        return nanv;
+Result<ExplikeResult> explike_with_avar(f64 mu, ArrayRef<f64> x, ArrayRef<u8> cens,
+                                        ArrayRef<f64> freq) noexcept {
+    const usize n = x.size();
+    if (n == 0 || !(mu > 0.0) || !is_finite(mu)) {
+        return Error{ErrorCode::InvalidArgument};
     }
+    const bool use_c = !cens.empty();
+    const bool use_f = !freq.empty();
+    if ((use_c && cens.size() != n) || (use_f && freq.size() != n)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    const f64 inv_mu = 1.0 / mu;
+    const f64 inv_mu2 = inv_mu * inv_mu;
+    const f64 inv_mu3 = inv_mu2 * inv_mu;
+    const f64 log_mu = log(mu);
+
+    f64 nl = 0.0;
+    f64 info = 0.0;
+    bool any = false;
+    for (usize i = 0; i < n; ++i) {
+        const f64 w = use_f ? freq[i] : 1.0;
+        if (!(w >= 0.0) || !is_finite(w)) {
+            return Error{ErrorCode::InvalidArgument};
+        }
+        if (w == 0.0) {
+            continue;
+        }
+        const f64 xi = x[i];
+        if (!(xi >= 0.0) || !is_finite(xi)) {
+            return Error{ErrorCode::InvalidArgument};
+        }
+        any = true;
+        const bool is_cens = use_c && (cens[i] != 0u);
+        if (is_cens) {
+            nl += w * (xi * inv_mu);
+            info += w * (2.0 * xi * inv_mu3);
+        } else {
+            nl += w * (log_mu + xi * inv_mu);
+            info += w * (-inv_mu2 + 2.0 * xi * inv_mu3);
+        }
+    }
+    if (!any) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    if (!(info > 0.0) || !is_finite(info)) {
+        return Error{ErrorCode::Singular};
+    }
+    return ExplikeResult{nl, 1.0 / info};
+}
+
+f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
+    const f64 nanv = qnan();
     const usize n = x.size();
     if (n == 0) {
-        set_avar_nan();
         return 0.0;
     }
     if (!(sigma > 0.0) || is_nan(mu)) {
-        set_avar_nan();
         return nanv;
     }
     const bool use_c = !cens.empty();
     const bool use_f = !freq.empty();
     if ((use_c && cens.size() != n) || (use_f && freq.size() != n)) {
-        set_avar_nan();
         return nanv;
+    }
+
+    const f64 inv_s = 1.0 / sigma;
+    const f64 inv_2s2 = 0.5 * inv_s * inv_s;
+    const f64 log_s = log(sigma);
+    const f64 half_l2pi = 0.5 * kLog2Pi;
+
+    f64 nl = 0.0;
+    bool any = false;
+    for (usize i = 0; i < n; ++i) {
+        const f64 w = use_f ? freq[i] : 1.0;
+        if (w == 0.0) {
+            continue;
+        }
+        const f64 xi = x[i];
+        if (!(xi > 0.0)) {
+            return nanv;
+        }
+        any = true;
+        const f64 lx = log(xi);
+        const f64 d = lx - mu;
+        const bool is_cens = use_c && (cens[i] != 0u);
+        if (!is_cens) {
+            nl += w * (lx + log_s + half_l2pi + d * d * inv_2s2);
+        } else {
+            nl += w * neg_log_norm_surv(d * inv_s);
+        }
+    }
+    return any ? nl : 0.0;
+}
+
+Result<LognlikeResult> lognlike_with_avar(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens,
+                                          ArrayRef<f64> freq) noexcept {
+    const usize n = x.size();
+    if (n == 0 || !(sigma > 0.0) || !is_finite(sigma) || !is_finite(mu)) {
+        return Error{ErrorCode::InvalidArgument};
+    }
+    const bool use_c = !cens.empty();
+    const bool use_f = !freq.empty();
+    if ((use_c && cens.size() != n) || (use_f && freq.size() != n)) {
+        return Error{ErrorCode::InvalidArgument};
     }
 
     const f64 inv_s = 1.0 / sigma;
@@ -490,19 +541,21 @@ f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f6
     bool any = false;
     for (usize i = 0; i < n; ++i) {
         const f64 w = use_f ? freq[i] : 1.0;
+        if (!(w >= 0.0) || !is_finite(w)) {
+            return Error{ErrorCode::InvalidArgument};
+        }
         if (w == 0.0) {
             continue;
         }
         const f64 xi = x[i];
-        if (!(xi > 0.0)) {
-            set_avar_nan();
-            return nanv;
+        if (!(xi > 0.0) || !is_finite(xi)) {
+            return Error{ErrorCode::InvalidArgument};
         }
         any = true;
         const f64 lx = log(xi);
         const f64 d = lx - mu;
         const f64 z = d * inv_s;
-        const bool is_cens = use_c && (cens[i] != 0.0);
+        const bool is_cens = use_c && (cens[i] != 0u);
         if (!is_cens) {
             nl += w * (lx + log_s + half_l2pi + d * d * inv_2s2);
             i00 += w * inv_s2;
@@ -517,23 +570,21 @@ f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f6
             i01 += w * (z * hp + h) * inv_s2;
         }
     }
-    if (want_avar) {
-        if (!any) {
-            set_avar_nan();
-        } else {
-            const f64 det = i00 * i11 - i01 * i01;
-            if (det == 0.0 || !is_finite(det)) {
-                set_avar_nan();
-            } else {
-                const f64 inv = 1.0 / det;
-                out_avar(0, 0) = i11 * inv;
-                out_avar(1, 0) = -i01 * inv;
-                out_avar(0, 1) = -i01 * inv;
-                out_avar(1, 1) = i00 * inv;
-            }
-        }
+    if (!any) {
+        return Error{ErrorCode::InvalidArgument};
     }
-    return any ? nl : 0.0;
+    const f64 det = i00 * i11 - i01 * i01;
+    if (!(det > 0.0) || !is_finite(det)) {
+        return Error{ErrorCode::Singular};
+    }
+    LognlikeResult res{};
+    res.nll = nl;
+    const f64 inv = 1.0 / det;
+    res.avar[0] = i11 * inv;
+    res.avar[1] = -i01 * inv;
+    res.avar[2] = -i01 * inv;
+    res.avar[3] = i00 * inv;
+    return res;
 }
 
 f64 gamlike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
@@ -581,7 +632,7 @@ f64 betalike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
     return -(a - 1.0) * sum_log - (b - 1.0) * sum_log1m + as<f64>(n) * log_beta;
 }
 
-f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<f64> cens,
+f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<u8> cens,
             ArrayRef<f64> freq) noexcept {
     const usize n = x.size();
     if (n == 0) {
@@ -608,7 +659,7 @@ f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<f64> cens,
             return qnan();
         }
         const f64 pow_term = pow(xi / scale, shape);
-        const bool is_cens = use_c && (cens[i] != 0.0);
+        const bool is_cens = use_c && (cens[i] != 0u);
         if (is_cens) {
             nl += w * pow_term;
         } else {
@@ -618,7 +669,7 @@ f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<f64> cens,
     return nl;
 }
 
-f64 evlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq) noexcept {
+f64 evlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
     const usize n = x.size();
     if (n == 0) {
         return 0.0;
@@ -645,7 +696,7 @@ f64 evlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64>
         }
         const f64 z = (xi - mu) * inv_s;
         const f64 ez = exp(z);
-        const bool is_cens = use_c && (cens[i] != 0.0);
+        const bool is_cens = use_c && (cens[i] != 0u);
         if (is_cens) {
             nl += w * ez;
         } else {

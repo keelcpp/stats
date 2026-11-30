@@ -287,9 +287,9 @@ f64 corr_kendall_normal_pval(CorrTail tail, f64 tau, usize n) noexcept {
     return qnan();
 }
 
-f64 corr_spearman_no_ties_pval(CorrTail tail, f64 rho, usize n, Allocator* alloc) {
+Result<f64> corr_spearman_no_ties_pval(CorrTail tail, f64 rho, usize n, Allocator* alloc) {
     if (n < 2 || is_nan(rho)) {
-        return qnan();
+        return Error{ErrorCode::InvalidArgument};
     }
     const f64 rho_c = clamp(rho, -1.0, 1.0);
     const f64 nd = as<f64>(n);
@@ -337,13 +337,13 @@ f64 corr_spearman_no_ties_pval(CorrTail tail, f64 rho, usize n, Allocator* alloc
     case CorrTail::Right:
         return as89_upper(n3c - d_stat, n, n3c);
     }
-    return qnan();
+    return Error{ErrorCode::InvalidArgument};
 }
 
 Result<TailBounds> corr_spearman_exact_midrank_lu(ArrayRef<f64> xr, ArrayRef<f64> yr, f64 d_obs,
                                                   Allocator* alloc) {
     const usize n = xr.size();
-    if (n == 0 || yr.size() < n) {
+    if (n == 0 || yr.size() != n) {
         return Error{ErrorCode::InvalidArgument};
     }
     ArenaTemp scratch = get_scratch(alloc);

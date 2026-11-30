@@ -131,7 +131,7 @@ f64 nll_gam_simple(f64 a, f64 b, ArrayRef<f64> xv) noexcept {
     return dn * specfun::gammaln(a) + dn * a * log(b) - (a - 1.0) * slx + sx / b;
 }
 
-f64 nll_gam_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<f64> cens, ArrayRef<f64> freq) noexcept {
+f64 nll_gam_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
     if (!(a > 0.0) || !(b > 0.0)) {
         return Limits<f64>::infinity();
     }
@@ -141,7 +141,7 @@ f64 nll_gam_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<f64> cens, ArrayRef<f6
     f64 s_cens = 0.0;
     for (usize i = 0; i < xv.size(); ++i) {
         const f64 f = freq.empty() ? 1.0 : freq[i];
-        const f64 c = cens.empty() ? 0.0 : (cens[i] != 0.0 ? 1.0 : 0.0);
+        const f64 c = cens.empty() ? 0.0 : (cens[i] != 0u ? 1.0 : 0.0);
         const f64 u = 1.0 - c;
         nuw += f * u;
         lxw += f * u * log(xv[i]);
@@ -173,7 +173,7 @@ f64 nll_wbl_simple(f64 a, f64 b, ArrayRef<f64> xv) noexcept {
     return -dn * log(b) + dn * b * la - (b - 1.0) * slx + sw;
 }
 
-f64 nll_wbl_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<f64> cens, ArrayRef<f64> freq) noexcept {
+f64 nll_wbl_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
     if (!(a > 0.0) || !(b > 0.0)) {
         return Limits<f64>::infinity();
     }
@@ -183,7 +183,7 @@ f64 nll_wbl_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<f64> cens, ArrayRef<f6
     f64 sum_w = 0.0;
     for (usize i = 0; i < xv.size(); ++i) {
         const f64 f = freq.empty() ? 1.0 : freq[i];
-        const f64 c = cens.empty() ? 0.0 : (cens[i] != 0.0 ? 1.0 : 0.0);
+        const f64 c = cens.empty() ? 0.0 : (cens[i] != 0u ? 1.0 : 0.0);
         const f64 u = 1.0 - c;
         const f64 lxi = log(xv[i]);
         nuw += f * u;
@@ -193,7 +193,7 @@ f64 nll_wbl_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<f64> cens, ArrayRef<f6
     return nuw * (-log(b) + b * la) - (b - 1.0) * lxw + sum_w;
 }
 
-f64 nll_ev_full(f64 mu, f64 sigma, ArrayRef<f64> xv, ArrayRef<f64> cens,
+f64 nll_ev_full(f64 mu, f64 sigma, ArrayRef<f64> xv, ArrayRef<u8> cens,
                 ArrayRef<f64> freq) noexcept {
     if (!(sigma > 0.0)) {
         return Limits<f64>::infinity();
@@ -211,7 +211,7 @@ f64 nll_ev_full(f64 mu, f64 sigma, ArrayRef<f64> xv, ArrayRef<f64> cens,
     for (usize i = 0; i < xv.size(); ++i) {
         const f64 t = (xv[i] - mu) / sigma;
         const f64 f = freq.empty() ? 1.0 : freq[i];
-        const f64 c = cens.empty() ? 0.0 : (cens[i] != 0.0 ? 1.0 : 0.0);
+        const f64 c = cens.empty() ? 0.0 : (cens[i] != 0u ? 1.0 : 0.0);
         const f64 u = 1.0 - c;
         nuw += f * u;
         suw += f * u * t;
@@ -280,7 +280,7 @@ f64 nll_gev(f64 k, f64 sigma, f64 mu, ArrayRef<f64> xv) noexcept {
 
 } // namespace
 
-Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
+Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq, f64 alpha,
                           bool compute_ci) noexcept {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
@@ -295,7 +295,7 @@ Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
         if (!(x[i] > 0.0) || !is_finite(x[i])) {
             return Error{ErrorCode::InvalidArgument};
         }
-        if (!cens.empty() && cens[i] != 0.0) {
+        if (!cens.empty() && cens[i] != 0u) {
             has_cens = true;
         }
         if (!freq.empty()) {
@@ -346,7 +346,7 @@ Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
         f64 slx = 0.0;
         for (usize i = 0; i < n; ++i) {
             const f64 f = freq.empty() ? 1.0 : freq[i];
-            const f64 u = (cens.empty() || cens[i] == 0.0) ? 1.0 : 0.0;
+            const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
             nuw += f * u;
             sx += f * u * x[i];
             slx += f * u * log(x[i]);
@@ -430,7 +430,7 @@ Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
     return out;
 }
 
-Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
+Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq, f64 alpha,
                           bool compute_ci, Allocator* alloc) {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
@@ -445,7 +445,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
         if (!(x[i] > 0.0) || !is_finite(x[i])) {
             return Error{ErrorCode::InvalidArgument};
         }
-        if (!cens.empty() && cens[i] != 0.0) {
+        if (!cens.empty() && cens[i] != 0u) {
             has_cens = true;
         }
         if (!freq.empty()) {
@@ -529,7 +529,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
                 lx_max = lx[i];
             }
             const f64 f = freq.empty() ? 1.0 : freq[i];
-            const f64 u = (cens.empty() || cens[i] == 0.0) ? 1.0 : 0.0;
+            const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
             nuw_init += f * u;
             sum_lx += f * u * lx[i];
         }
@@ -540,7 +540,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
         f64 v2 = 0.0;
         for (usize i = 0; i < n; ++i) {
             const f64 f = freq.empty() ? 1.0 : freq[i];
-            const f64 u = (cens.empty() || cens[i] == 0.0) ? 1.0 : 0.0;
+            const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
             const f64 d = lx[i] - mean_log;
             v2 += f * u * d * d;
         }
@@ -554,7 +554,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> fre
             f64 u_sum = 0.0;
             for (usize i = 0; i < n; ++i) {
                 const f64 f = freq.empty() ? 1.0 : freq[i];
-                const f64 u = (cens.empty() || cens[i] == 0.0) ? 1.0 : 0.0;
+                const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
                 s += f * exp(bv * (lx[i] - lx_max));
                 u_sum += f * u;
             }
@@ -759,7 +759,7 @@ Result<Fit2Result> nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept
     return out;
 }
 
-Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq, f64 alpha,
+Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq, f64 alpha,
                          bool compute_ci) noexcept {
     const usize n = x.size();
     if (n < 2 || (compute_ci && !(alpha > 0.0 && alpha < 1.0))) {
@@ -783,7 +783,7 @@ Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq
         if (f != 1.0) {
             freq_trivial = false;
         }
-        const f64 u = (cens.empty() || cens[i] == 0.0) ? 1.0 : 0.0;
+        const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
         sum_fw += f;
         sum_uw += f * u;
         sum_uwx += f * u * x[i];
@@ -797,7 +797,7 @@ Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq
     f64 var_uw = 0.0;
     for (usize i = 0; i < n; ++i) {
         const f64 f = freq.empty() ? 1.0 : freq[i];
-        const f64 u = (cens.empty() || cens[i] == 0.0) ? 1.0 : 0.0;
+        const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
         const f64 d = x[i] - mean_uw;
         var_uw += f * u * d * d;
     }

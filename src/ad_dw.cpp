@@ -1,6 +1,7 @@
 #include "keel/stats.h"
 
 #include "keel/algo.h"
+#include "keel/arena.h"
 #include "keel/linalg.h"
 #include "keel/math.h"
 
@@ -127,7 +128,8 @@ f64 imhof_p_left(ArrayRef<f64> h) noexcept {
 Result<AdTestResult> adtest(ArrayRef<f64> x, f64 alpha, Allocator* alloc) {
     if (!(alpha > 0.0) || !(alpha < 1.0)) return Error{ErrorCode::InvalidArgument};
 
-    Array<f64> v(alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Array<f64> v(scratch.allocator());
     v.reserve(x.size());
     for (usize i = 0; i < x.size(); ++i) {
         if (is_nan(x[i])) continue;
@@ -175,7 +177,7 @@ Result<AdTestResult> adtest(ArrayRef<f64> x, f64 alpha, Allocator* alloc) {
     return out;
 }
 
-Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocator* alloc) {
+Result<DwTestResult> dwtest(MatRef<f64> x, ArrayRef<f64> r, bool exact, Allocator* alloc) {
     const usize n = r.size();
     const usize k = x.cols();
     if (n < 3 || k == 0 || x.rows() != n || k >= n || mul_overflows(n, n)) {
@@ -200,8 +202,10 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
 
     const f64 dw = num / den;
     f64 p_left = 0.5;
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
     if (exact) {
-        Array<f64> xtx(k * k, 0.0, alloc);
+        Array<f64> xtx(k * k, 0.0, sa);
         for (usize a = 0; a < k; ++a) {
             for (usize b = 0; b < k; ++b) {
                 f64 sab = 0.0;
@@ -211,9 +215,9 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
                 xtx[a * k + b] = sab;
             }
         }
-        if (!invert_small_row(xtx, k, alloc)) return Error{ErrorCode::Singular};
+        if (!invert_small_row(xtx, k, sa)) return Error{ErrorCode::Singular};
 
-        Array<f64> P(n * k, 0.0, alloc);
+        Array<f64> P(n * k, 0.0, sa);
         for (usize i = 0; i < n; ++i) {
             for (usize a = 0; a < k; ++a) {
                 f64 s = 0.0;
@@ -221,7 +225,7 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
                 P[i * k + a] = s;
             }
         }
-        Array<f64> M(n * n, 0.0, alloc);
+        Array<f64> M(n * n, 0.0, sa);
         for (usize i = 0; i < n; ++i) {
             for (usize j = 0; j < n; ++j) {
                 f64 s = 0.0;
@@ -229,7 +233,7 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
                 M[i * n + j] = (i == j ? 1.0 : 0.0) - s;
             }
         }
-        Array<f64> AM(n * n, 0.0, alloc);
+        Array<f64> AM(n * n, 0.0, sa);
         for (usize i = 0; i < n; ++i) {
             for (usize j = 0; j < n; ++j) {
                 f64 v = (i == 0 || i + 1 == n ? 1.0 : 2.0) * M[i * n + j];
@@ -238,7 +242,7 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
                 AM[i * n + j] = v;
             }
         }
-        Array<f64> S(n * n, 0.0, alloc);
+        Array<f64> S(n * n, 0.0, sa);
         for (usize i = 0; i < n; ++i) {
             for (usize j = 0; j < n; ++j) {
                 f64 s = 0.0;
@@ -253,19 +257,19 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
                 S[j + i * n] = sym;
             }
         }
-        Array<f64> V(n * n, 0.0, alloc);
-        Array<f64> eig(n, 0.0, alloc);
-        (void)linalg::eig_sym(MatRef<f64>(S.as_ref(), n, n), MutMatRef<f64>(V.as_mut_ref(), n, n),
-                              eig.as_mut_ref(), alloc);
+        Array<f64> V(n * n, 0.0, sa);
+        Array<f64> eig(n, 0.0, sa);
+        KEEL_TRY(linalg::eig_sym(MatRef<f64>(S.as_ref(), n, n),
+                                 MutMatRef<f64>(V.as_mut_ref(), n, n), eig.as_mut_ref(), sa));
         keel::sort(eig);
 
-        Array<f64> h(alloc);
+        Array<f64> h(sa);
         h.reserve(n - k);
         for (usize i = k; i < n; ++i) h.push_back(eig[i] - dw);
         p_left = imhof_p_left(h.as_ref());
     } else {
         // Durbin-Watson normal approximation using exact mean and variance of r'Ar / r'r.
-        Array<f64> xtx(k * k, 0.0, alloc);
+        Array<f64> xtx(k * k, 0.0, sa);
         for (usize a = 0; a < k; ++a) {
             for (usize b = 0; b < k; ++b) {
                 f64 sab = 0.0;
@@ -275,10 +279,10 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
                 xtx[a * k + b] = sab;
             }
         }
-        if (!invert_small_row(xtx, k, alloc)) return Error{ErrorCode::Singular};
+        if (!invert_small_row(xtx, k, sa)) return Error{ErrorCode::Singular};
 
         // Compute A*X and X'*A*X and X'*A^2*X in O(n*k^2) without forming n x n matrices.
-        Array<f64> ax(n * k, 0.0, alloc);
+        Array<f64> ax(n * k, 0.0, sa);
         for (usize a = 0; a < k; ++a) {
             for (usize i = 0; i < n; ++i) {
                 f64 v = (i == 0 || i + 1 == n ? 1.0 : 2.0) * x(i, a);
@@ -288,8 +292,8 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
             }
         }
         // B = (X'X)^{-1} (X' A X)
-        Array<f64> xax(k * k, 0.0, alloc);
-        Array<f64> xa2x(k * k, 0.0, alloc);
+        Array<f64> xax(k * k, 0.0, sa);
+        Array<f64> xa2x(k * k, 0.0, sa);
         for (usize a = 0; a < k; ++a) {
             for (usize b = 0; b < k; ++b) {
                 f64 s1 = 0.0;
@@ -302,7 +306,7 @@ Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact, Allocato
                 xa2x[a * k + b] = s2;
             }
         }
-        Array<f64> B(k * k, 0.0, alloc);
+        Array<f64> B(k * k, 0.0, sa);
         f64 tr_b = 0.0;
         f64 tr_c = 0.0;
         for (usize a = 0; a < k; ++a) {

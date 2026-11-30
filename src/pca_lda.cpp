@@ -1,6 +1,7 @@
 #include "keel/stats.h"
 
 #include "keel/algo.h"
+#include "keel/arena.h"
 #include "keel/linalg.h"
 #include "keel/math.h"
 
@@ -45,19 +46,21 @@ f64 frob_norm(ArrayRef<f64> m) noexcept {
     return sqrt(s);
 }
 
-void proj_psd(ArrayRef<f64> M, usize n, MutArrayRef<f64> X, Allocator* alloc) {
-    Array<f64> m_sym(n * n, 0.0, alloc);
+Error proj_psd(ArrayRef<f64> M, usize n, MutArrayRef<f64> X, Allocator* alloc) {
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+    Array<f64> m_sym(n * n, 0.0, sa);
     for (usize j = 0; j < n; ++j) {
         for (usize i = 0; i < n; ++i) {
             m_sym[i + j * n] = 0.5 * (M[i + j * n] + M[j + i * n]);
         }
     }
-    Array<f64> V(n * n, 0.0, alloc);
-    Array<f64> D(n, 0.0, alloc);
-    (void)linalg::eig_sym(MatRef<f64>(m_sym.as_ref(), n, n), MutMatRef<f64>(V.as_mut_ref(), n, n),
-                          D.as_mut_ref(), alloc);
+    Array<f64> V(n * n, 0.0, sa);
+    Array<f64> D(n, 0.0, sa);
+    KEEL_TRY(linalg::eig_sym(MatRef<f64>(m_sym.as_ref(), n, n),
+                             MutMatRef<f64>(V.as_mut_ref(), n, n), D.as_mut_ref(), sa));
 
-    Array<f64> vs(n * n, 0.0, alloc);
+    Array<f64> vs(n * n, 0.0, sa);
     for (usize j = 0; j < n; ++j) {
         const f64 sd = sqrt(max(D[j], 0.0));
         for (usize i = 0; i < n; ++i) vs[i + j * n] = V[i + j * n] * sd;
@@ -69,6 +72,7 @@ void proj_psd(ArrayRef<f64> M, usize n, MutArrayRef<f64> X, Allocator* alloc) {
             X[i + j * n] = s;
         }
     }
+    return Error::ok();
 }
 
 } // namespace
@@ -88,18 +92,20 @@ Error pcacov(MatRef<f64> c, MutMatRef<f64> out_coeff, MutArrayRef<f64> out_laten
         if (!is_finite(c_flat[i])) return Error{ErrorCode::InvalidArgument};
     }
 
-    Array<f64> sym(d * d, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+    Array<f64> sym(d * d, 0.0, sa);
     for (usize j = 0; j < d; ++j) {
         for (usize i = 0; i < d; ++i) {
             sym[i + j * d] = 0.5 * (c(i, j) + c(j, i));
         }
     }
-    Array<f64> V(d * d, 0.0, alloc);
-    Array<f64> evals(d, 0.0, alloc);
-    (void)linalg::eig_sym(MatRef<f64>(sym.as_ref(), d, d), MutMatRef<f64>(V.as_mut_ref(), d, d),
-                          evals.as_mut_ref(), alloc);
+    Array<f64> V(d * d, 0.0, sa);
+    Array<f64> evals(d, 0.0, sa);
+    KEEL_TRY(linalg::eig_sym(MatRef<f64>(sym.as_ref(), d, d), MutMatRef<f64>(V.as_mut_ref(), d, d),
+                             evals.as_mut_ref(), sa));
 
-    Array<usize> order(d, usize{0}, alloc);
+    Array<usize> order(d, usize{0}, sa);
     for (usize i = 0; i < d; ++i) order[i] = i;
     keel::sort(order, [&](usize a, usize b) noexcept { return evals[a] > evals[b]; });
 
@@ -153,7 +159,9 @@ Error pca(MatRef<f64> x, MutMatRef<f64> out_coeff, MutMatRef<f64> out_score,
         if (!is_finite(x_flat[i])) return Error{ErrorCode::InvalidArgument};
     }
 
-    Array<f64> mu(d, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+    Array<f64> mu(d, 0.0, sa);
     for (usize c = 0; c < d; ++c) {
         f64 s = 0.0;
         for (usize r = 0; r < n; ++r) s += x(r, c);
@@ -161,12 +169,12 @@ Error pca(MatRef<f64> x, MutMatRef<f64> out_coeff, MutMatRef<f64> out_score,
         if (!out_mu.empty()) out_mu[c] = mu[c];
     }
 
-    Array<f64> xc(n * d, 0.0, alloc);
+    Array<f64> xc(n * d, 0.0, sa);
     for (usize c = 0; c < d; ++c) {
         for (usize r = 0; r < n; ++r) xc[r + c * n] = x(r, c) - mu[c];
     }
 
-    Array<f64> cov(d * d, 0.0, alloc);
+    Array<f64> cov(d * d, 0.0, sa);
     const f64 inv_n = 1.0 / as<f64>(n - 1);
     for (usize b = 0; b < d; ++b) {
         for (usize a = b; a < d; ++a) {
@@ -178,7 +186,7 @@ Error pca(MatRef<f64> x, MutMatRef<f64> out_coeff, MutMatRef<f64> out_score,
         }
     }
 
-    const Error err = pcacov(MatRef<f64>(cov.as_ref(), d, d), out_coeff, out_latent, out_explained, alloc);
+    const Error err = pcacov(MatRef<f64>(cov.as_ref(), d, d), out_coeff, out_latent, out_explained, sa);
     if (err.is_err()) return err;
 
     // Sample covariance is PSD; clamp tiny numerical negative eigenvalues to 0.
@@ -197,7 +205,7 @@ Error pca(MatRef<f64> x, MutMatRef<f64> out_coeff, MutMatRef<f64> out_score,
 
     const bool need_score = !out_score.empty() || !out_tsq.empty();
     if (need_score) {
-        Array<f64> score_tmp(alloc);
+        Array<f64> score_tmp(sa);
         MutMatRef<f64> score = out_score;
         if (score.empty()) {
             score_tmp.resize(n * d, 0.0);
@@ -237,13 +245,15 @@ Error pcares(MatRef<f64> x, usize ndim, MutMatRef<f64> out_res, MutMatRef<f64> o
         return Error{ErrorCode::InvalidArgument};
     }
 
-    Array<f64> coeff(d * d, 0.0, alloc);
-    Array<f64> score(n * d, 0.0, alloc);
-    Array<f64> latent(d, 0.0, alloc);
-    Array<f64> mu(d, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+    Array<f64> coeff(d * d, 0.0, sa);
+    Array<f64> score(n * d, 0.0, sa);
+    Array<f64> latent(d, 0.0, sa);
+    Array<f64> mu(d, 0.0, sa);
     const Error err = pca(x, MutMatRef<f64>(coeff.as_mut_ref(), d, d),
                           MutMatRef<f64>(score.as_mut_ref(), n, d), latent.as_mut_ref(), {}, {},
-                          mu.as_mut_ref(), alloc);
+                          mu.as_mut_ref(), sa);
     if (err.is_err()) return err;
 
     for (usize j = 0; j < d; ++j) {
@@ -259,8 +269,8 @@ Error pcares(MatRef<f64> x, usize ndim, MutMatRef<f64> out_res, MutMatRef<f64> o
     return Error::ok();
 }
 
-Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
-                               ArrayRef<f64> group_labels, DiscrimType type, Allocator* alloc) {
+Result<LdaResult> lda_classify(MatRef<f64> training, ArrayRef<f64> group_labels,
+                               MatRef<f64> sample, DiscrimType type, Allocator* alloc) {
     const usize n_tr = training.rows();
     const usize d = training.cols();
     const usize n_samp = sample.empty() ? 0u : sample.rows();
@@ -281,7 +291,9 @@ Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
     const bool diagonal =
         (type == DiscrimType::DiagLinear || type == DiscrimType::DiagQuadratic);
 
-    Array<f64> uniq(n_tr, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+    Array<f64> uniq(n_tr, 0.0, sa);
     for (usize i = 0; i < n_tr; ++i) uniq[i] = group_labels[i];
     keel::sort(uniq);
     usize K = 0;
@@ -297,8 +309,8 @@ Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
         return 0;
     };
 
-    Array<usize> n_k(K, usize{0}, alloc);
-    Array<f64> mu(K * d, 0.0, alloc);
+    Array<usize> n_k(K, usize{0}, sa);
+    Array<f64> mu(K * d, 0.0, sa);
     for (usize i = 0; i < n_tr; ++i) {
         const usize k = find_class(group_labels[i]);
         ++n_k[k];
@@ -309,12 +321,12 @@ Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
     }
 
     const usize blocks = quadratic ? K : 1;
-    Array<f64> sigma(blocks * d * d, 0.0, alloc);
+    Array<f64> sigma(blocks * d * d, 0.0, sa);
     auto sig_block = [&](usize k) noexcept -> f64* {
         return sigma.data() + (quadratic ? k * d * d : 0);
     };
 
-    Array<f64> diff(d, 0.0, alloc);
+    Array<f64> diff(d, 0.0, sa);
     for (usize i = 0; i < n_tr; ++i) {
         const usize k = find_class(group_labels[i]);
         for (usize j = 0; j < d; ++j) {
@@ -347,8 +359,8 @@ Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
         }
     }
 
-    Array<f64> l_blocks(blocks * d * d, 0.0, alloc);
-    Array<f64> sum_log_diag(blocks, 0.0, alloc);
+    Array<f64> l_blocks(blocks * d * d, 0.0, sa);
+    Array<f64> sum_log_diag(blocks, 0.0, sa);
     for (usize k = 0; k < blocks; ++k) {
         f64* L = l_blocks.data() + k * d * d;
         if (!cholesky_col(sig_block(k), L, d)) return Error{ErrorCode::Singular};
@@ -357,7 +369,7 @@ Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
         sum_log_diag[k] = s;
     }
 
-    Array<f64> log_prior(K, 0.0, alloc);
+    Array<f64> log_prior(K, 0.0, sa);
     for (usize k = 0; k < K; ++k) log_prior[k] = log(as<f64>(n_k[k]) / as<f64>(n_tr));
 
     LdaResult out(alloc);
@@ -366,9 +378,9 @@ Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
     out.posterior.resize(n_samp * K);
     out.logp.resize(n_samp);
 
-    Array<f64> lp(K, 0.0, alloc);
-    Array<f64> z(d, 0.0, alloc);
-    Array<f64> x(d, 0.0, alloc);
+    Array<f64> lp(K, 0.0, sa);
+    Array<f64> z(d, 0.0, sa);
+    Array<f64> x(d, 0.0, sa);
     for (usize r = 0; r < n_samp; ++r) {
         for (usize j = 0; j < d; ++j) x[j] = sample(r, j);
         f64 max_lp = -Limits<f64>::infinity();
@@ -447,17 +459,19 @@ Error nearcorr(MatRef<f64> a, MatRef<f64> w_scale, f64 tol, i64 max_iter, MutMat
         return Error::ok();
     }
 
-    Array<f64> y_old(nn, 0.0, alloc);
-    Array<f64> x_old(nn, 0.0, alloc);
-    Array<f64> dS(nn, 0.0, alloc);
-    Array<f64> Y(nn, 0.0, alloc);
-    Array<f64> R(nn, 0.0, alloc);
-    Array<f64> X(nn, 0.0, alloc);
-    Array<f64> rw(has_weights ? nn : 0, 0.0, alloc);
-    Array<f64> xw(has_weights ? nn : 0, 0.0, alloc);
-    Array<f64> d1(nn, 0.0, alloc);
-    Array<f64> d2(nn, 0.0, alloc);
-    Array<f64> d3(nn, 0.0, alloc);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* const sa = scratch.allocator();
+    Array<f64> y_old(nn, 0.0, sa);
+    Array<f64> x_old(nn, 0.0, sa);
+    Array<f64> dS(nn, 0.0, sa);
+    Array<f64> Y(nn, 0.0, sa);
+    Array<f64> R(nn, 0.0, sa);
+    Array<f64> X(nn, 0.0, sa);
+    Array<f64> rw(has_weights ? nn : 0, 0.0, sa);
+    Array<f64> xw(has_weights ? nn : 0, 0.0, sa);
+    Array<f64> d1(nn, 0.0, sa);
+    Array<f64> d2(nn, 0.0, sa);
+    Array<f64> d3(nn, 0.0, sa);
 
     for (usize k = 0; k < nn; ++k) {
         y_old[k] = a_flat[k];
@@ -469,10 +483,10 @@ Error nearcorr(MatRef<f64> a, MatRef<f64> w_scale, f64 tol, i64 max_iter, MutMat
         for (usize k = 0; k < nn; ++k) R[k] = y_old[k] - dS[k];
         if (has_weights) {
             for (usize k = 0; k < nn; ++k) rw[k] = R[k] * w_flat[k];
-            proj_psd(rw.as_ref(), n, xw.as_mut_ref(), alloc);
+            KEEL_TRY(proj_psd(rw.as_ref(), n, xw.as_mut_ref(), sa));
             for (usize k = 0; k < nn; ++k) X[k] = xw[k] / w_flat[k];
         } else {
-            proj_psd(R.as_ref(), n, X.as_mut_ref(), alloc);
+            KEEL_TRY(proj_psd(R.as_ref(), n, X.as_mut_ref(), sa));
         }
         for (usize k = 0; k < nn; ++k) {
             dS[k] = X[k] - R[k];
@@ -495,7 +509,7 @@ Error nearcorr(MatRef<f64> a, MatRef<f64> w_scale, f64 tol, i64 max_iter, MutMat
         for (usize k = 0; k < nn; ++k) y_old[k] = Y[k];
     }
 
-    Array<f64> dd(n, 0.0, alloc);
+    Array<f64> dd(n, 0.0, sa);
     for (usize i = 0; i < n; ++i) dd[i] = max(x_old[i + i * n], 0.0);
     for (usize j = 0; j < n; ++j) {
         for (usize i = 0; i < n; ++i) {

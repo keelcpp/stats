@@ -39,8 +39,11 @@ bool psd_quad_forms(MatRef<f64> x0, MatRef<f64> sig, Array<f64>& quad, f64& log_
     }
     Array<f64> evec(d * d, 0.0, alloc);
     Array<f64> eval(d, 0.0, alloc);
-    (void)linalg::eig_sym(MatRef<f64>(sym.as_ref(), d, d), MutMatRef<f64>(evec.as_mut_ref(), d, d),
-                          eval.as_mut_ref(), alloc);
+    if (!linalg::eig_sym(MatRef<f64>(sym.as_ref(), d, d),
+                         MutMatRef<f64>(evec.as_mut_ref(), d, d), eval.as_mut_ref(), alloc)
+             .is_ok()) {
+        return false;
+    }
 
     f64 max_abs = 0.0;
     for (usize i = 0; i < d; ++i) {
@@ -365,9 +368,9 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
     }
     Array<f64> evec(n * n, 0.0, scratch.allocator());
     Array<f64> eval(n, 0.0, scratch.allocator());
-    (void)linalg::eig_sym(MatRef<f64>(sym.as_ref(), n, n),
-                          MutMatRef<f64>(evec.as_mut_ref(), n, n), eval.as_mut_ref(),
-                          scratch.allocator());
+    KEEL_TRY(linalg::eig_sym(MatRef<f64>(sym.as_ref(), n, n),
+                             MutMatRef<f64>(evec.as_mut_ref(), n, n), eval.as_mut_ref(),
+                             scratch.allocator()));
 
     f64 max_abs_d = 0.0;
     for (usize i = 0; i < n; ++i) {
@@ -436,23 +439,22 @@ Error corrcov(MatRef<f64> c, MutMatRef<f64> out_r, MutArrayRef<f64> out_sigma) n
     return Error::ok();
 }
 
-f64 genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usize max_evals, f64 tol,
-                    Allocator* alloc) {
-    const f64 qnan = Limits<f64>::quiet_nan();
+Result<f64> genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usize max_evals,
+                            f64 tol, Allocator* alloc) {
     const usize d = l.rows();
-    if (d == 0 || l.cols() != d || a.size() < d || b.size() < d || !(tol >= 0.0)) {
-        return qnan;
+    if (d == 0 || l.cols() != d || a.size() != d || b.size() != d || !(tol >= 0.0)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < d; ++i) {
         if (is_nan(a[i]) || is_nan(b[i])) {
-            return qnan;
+            return Error{ErrorCode::InvalidArgument};
         }
         if (!(l(i, i) > 0.0) || !is_finite(l(i, i))) {
-            return qnan;
+            return Error{ErrorCode::InvalidArgument};
         }
         for (usize k = 0; k < i; ++k) {
             if (!is_finite(l(i, k))) {
-                return qnan;
+                return Error{ErrorCode::InvalidArgument};
             }
         }
     }
@@ -557,19 +559,23 @@ f64 genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usize max_e
     return min(1.0, max(0.0, mean_est));
 }
 
-f64 mvtcdf_mc(MatRef<f64> l, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu, i32 n_samples, u64 seed,
-              Allocator* alloc) {
-    const f64 qnan = Limits<f64>::quiet_nan();
+Result<f64> mvtcdf_mc(MatRef<f64> l, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu, i32 n_samples,
+                      u64 seed, Allocator* alloc) {
     const usize d = l.rows();
-    if (d == 0 || l.cols() != d || xl.size() < d || xu.size() < d || !(df > 0.0)) {
-        return qnan;
+    if (d == 0 || l.cols() != d || xl.size() != d || xu.size() != d || !(df > 0.0)) {
+        return Error{ErrorCode::InvalidArgument};
     }
     for (usize i = 0; i < d; ++i) {
         if (is_nan(xl[i]) || is_nan(xu[i])) {
-            return qnan;
+            return Error{ErrorCode::InvalidArgument};
         }
         if (!(l(i, i) > 0.0) || !is_finite(l(i, i))) {
-            return qnan;
+            return Error{ErrorCode::InvalidArgument};
+        }
+        for (usize k = 0; k < i; ++k) {
+            if (!is_finite(l(i, k))) {
+                return Error{ErrorCode::InvalidArgument};
+            }
         }
     }
     for (usize i = 0; i < d; ++i) {

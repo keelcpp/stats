@@ -648,7 +648,9 @@ Error squareform_to_condensed(MatRef<f64> mat, MutArrayRef<f64> out_condensed) n
     return Error::ok();
 }
 
-Error mahal_qr(MatRef<f64> y, MatRef<f64> x, MutArrayRef<f64> out_d2, Allocator* alloc) {
+Error mahal_qr(MatRef<f64> x_ref, MatRef<f64> y_query, MutArrayRef<f64> out_d2, Allocator* alloc) {
+    const MatRef<f64> x = x_ref;
+    const MatRef<f64> y = y_query;
     const usize mx = x.rows();
     const usize cols = x.cols();
     const usize my = y.rows();

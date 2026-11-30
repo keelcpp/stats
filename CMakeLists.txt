@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(keel_stats VERSION 0.1.0 LANGUAGES CXX)
 
 option(KEEL_STATS_NO_EXCEPTIONS_RTTI "Compile keel_stats without C++ exceptions and RTTI" OFF)
@@ -18,7 +18,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        cb3ae76d5e77343d164c51ddd2240ed1b891df9c
+        GIT_TAG        [main 09b2db0] Standardize keel core API 1.0  16 files changed, 202 insertions(+), 229 deletions(-) PUSHED keel -> 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623 09b2db03456bb1ca0f59d2fdd08c4ba3b3ed7623
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -41,7 +41,7 @@ if(NOT TARGET keel::specfun)
     FetchContent_Declare(
         keel_specfun
         GIT_REPOSITORY https://github.com/keelcpp/specfun.git
-        GIT_TAG        87b6ca6a1c2fbaea883c3f4ecdaa732be14a232d
+        GIT_TAG        [main b1f6a09] Standardize keel::specfun API 1.0 and update upstream GIT_TAG  6 files changed, 95 insertions(+), 75 deletions(-) PUSHED specfun -> b1f6a09bdfe8e7213a161f2732169e5f5ba64d64 b1f6a09bdfe8e7213a161f2732169e5f5ba64d64
     )
     FetchContent_MakeAvailable(keel_specfun)
 endif()
@@ -64,7 +64,7 @@ if(NOT TARGET keel::linalg)
     FetchContent_Declare(
         keel_linalg
         GIT_REPOSITORY https://github.com/keelcpp/linalg.git
-        GIT_TAG        ddf5c96e83ede5ef644796a3bd22f8cc34c49a44
+        GIT_TAG        [main 2f86099] Standardize keel::linalg API 1.0 and update upstream GIT_TAG  13 files changed, 489 insertions(+), 184 deletions(-) PUSHED linalg -> 2f86099602b2084156c34ee38f41dc912adfdfac 2f86099602b2084156c34ee38f41dc912adfdfac
     )
     FetchContent_MakeAvailable(keel_linalg)
 endif()
@@ -87,7 +87,7 @@ if(NOT TARGET keel::random)
     FetchContent_Declare(
         keel_random
         GIT_REPOSITORY https://github.com/keelcpp/random.git
-        GIT_TAG        05ba8c706381e7afd36ae8595a21c4fbd5edf54c
+        GIT_TAG        [main 337ff81] Standardize keel::random API 1.0 and update upstream GIT_TAG  4 files changed, 103 insertions(+), 75 deletions(-) PUSHED random -> 337ff817585044f75bf81e8dd74322fa4851489a 337ff817585044f75bf81e8dd74322fa4851489a
     )
     FetchContent_MakeAvailable(keel_random)
 endif()
@@ -115,8 +115,8 @@ add_library(keel_stats STATIC
 add_library(keel::stats ALIAS keel_stats)
 
 target_link_libraries(keel_stats
-    PUBLIC keel::keel keel::specfun
-    PRIVATE keel::linalg keel::random
+    PUBLIC keel::keel
+    PRIVATE keel::specfun keel::linalg keel::random
 )
 
 target_compile_features(keel_stats PUBLIC cxx_std_20)
@@ -210,7 +210,7 @@ if(KEEL_STATS_BUILD_TESTS)
     add_test(NAME test_stats COMMAND test_stats)
 
     set(KEEL_DEP_INC_CLEAN "")
-    foreach(DEP_TGT keel::keel keel::specfun)
+    foreach(DEP_TGT keel::keel)
         get_target_property(DEP_INC_DIRS ${DEP_TGT} INTERFACE_INCLUDE_DIRECTORIES)
         foreach(IDIR IN LISTS DEP_INC_DIRS)
             string(REGEX REPLACE "\\$<BUILD_INTERFACE:([^>]+)>" "\\1" IDIR_STRIPPED "${IDIR}")

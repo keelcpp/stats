@@ -171,13 +171,13 @@ struct Moments {
 [[nodiscard]] f64 stddev(ArrayRef<f64> x, bool population = false) noexcept;
 [[nodiscard]] f64 skewness(ArrayRef<f64> x, bool bias_corrected = false) noexcept;
 [[nodiscard]] f64 kurtosis(ArrayRef<f64> x, bool bias_corrected = false) noexcept;
-[[nodiscard]] f64 cov(ArrayRef<f64> x, ArrayRef<f64> y, bool population = false) noexcept;
-[[nodiscard]] f64 corrcoef(ArrayRef<f64> x, ArrayRef<f64> y) noexcept;
+[[nodiscard]] Result<f64> cov(ArrayRef<f64> x, ArrayRef<f64> y, bool population = false) noexcept;
+[[nodiscard]] Result<f64> corrcoef(ArrayRef<f64> x, ArrayRef<f64> y) noexcept;
 
 /// Quantile at probability `p` in [0, 1] using linear interpolation on (i + 0.5) / n.
-[[nodiscard]] f64 quantile(ArrayRef<f64> x, f64 p, Allocator* alloc = nullptr);
-[[nodiscard]] f64 median(ArrayRef<f64> x, Allocator* alloc = nullptr);
-[[nodiscard]] f64 iqr(ArrayRef<f64> x, Allocator* alloc = nullptr);
+[[nodiscard]] Result<f64> quantile(ArrayRef<f64> x, f64 p, Allocator* alloc = nullptr);
+[[nodiscard]] Result<f64> median(ArrayRef<f64> x, Allocator* alloc = nullptr);
+[[nodiscard]] Result<f64> iqr(ArrayRef<f64> x, Allocator* alloc = nullptr);
 
 /// Standardize `x` into `out` as (x - mean) / std (`out.size() >= x.size()`).
 [[nodiscard]] Error zscore(ArrayRef<f64> x, bool population, MutArrayRef<f64> out) noexcept;
@@ -231,9 +231,9 @@ enum class DistanceMetric : u8 {
 [[nodiscard]] Error squareform_to_matrix(ArrayRef<f64> condensed, MutMatRef<f64> out) noexcept;
 [[nodiscard]] Error squareform_to_condensed(MatRef<f64> mat, MutArrayRef<f64> out_condensed) noexcept;
 
-/// Rank-safe QR-based squared Mahalanobis distance of each row of `y` (`my x cols`)
-/// relative to reference sample `x` (`mx x cols`, `mx >= 2`).
-[[nodiscard]] Error mahal_qr(MatRef<f64> y, MatRef<f64> x, MutArrayRef<f64> out_d2,
+/// Rank-safe QR-based squared Mahalanobis distance of each row of `y_query` (`my x cols`)
+/// relative to reference sample `x_ref` (`mx x cols`, `mx >= 2`).
+[[nodiscard]] Error mahal_qr(MatRef<f64> x_ref, MatRef<f64> y_query, MutArrayRef<f64> out_d2,
                              Allocator* alloc = nullptr);
 
 // ============================================================================
@@ -413,15 +413,16 @@ struct GlmFitOut {
     Array<f64> resid;     // n
     Array<f64> wts;       // n
 
-    explicit GlmFitOut(Allocator* alloc = nullptr)
+    GlmFitOut() noexcept = default;
+    explicit GlmFitOut(Allocator* alloc) noexcept
         : beta(alloc), covb(alloc), se(alloc), coeffcorr(alloc), t_stat(alloc), resid(alloc),
           wts(alloc) {}
 
-    [[nodiscard]] MatRef<f64> covb_view() const noexcept {
+    [[nodiscard]] MatRef<f64> covb_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(covb.as_ref(), beta.size(), beta.size());
     }
 
-    [[nodiscard]] MatRef<f64> coeffcorr_view() const noexcept {
+    [[nodiscard]] MatRef<f64> coeffcorr_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(coeffcorr.as_ref(), beta.size(), beta.size());
     }
 };
@@ -467,16 +468,18 @@ struct LdaResult {
     Array<f64> logp;      // n_samp
     usize num_classes = 0;
 
-    explicit LdaResult(Allocator* alloc = nullptr)
+    LdaResult() noexcept = default;
+    explicit LdaResult(Allocator* alloc) noexcept
         : pred(alloc), posterior(alloc), logp(alloc) {}
 
-    [[nodiscard]] MatRef<f64> posterior_view() const noexcept {
+    [[nodiscard]] MatRef<f64> posterior_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(posterior.as_ref(), pred.size(), num_classes);
     }
 };
 
-[[nodiscard]] Result<LdaResult> lda_classify(MatRef<f64> sample, MatRef<f64> training,
-                                             ArrayRef<f64> group_labels, DiscrimType type,
+[[nodiscard]] Result<LdaResult> lda_classify(MatRef<f64> training, ArrayRef<f64> group_labels,
+                                             MatRef<f64> sample,
+                                             DiscrimType type = DiscrimType::Linear,
                                              Allocator* alloc = nullptr);
 
 /// Higham (2002) alternating projections with Dykstra correction for nearest correlation matrix.
@@ -535,7 +538,7 @@ struct DwTestResult {
 };
 
 /// Durbin-Watson autocorrelation test (`exact == true` uses Imhof CF inversion).
-[[nodiscard]] Result<DwTestResult> dwtest(ArrayRef<f64> r, MatRef<f64> x, bool exact = true,
+[[nodiscard]] Result<DwTestResult> dwtest(MatRef<f64> x, ArrayRef<f64> r, bool exact = true,
                                           Allocator* alloc = nullptr);
 
 // ============================================================================
@@ -808,18 +811,18 @@ struct Fit3Result {
     f64 ci3_hi = 0.0;
 };
 
-/// `cens` and `freq` may be empty (treated as all 0 and all 1 respectively).
-[[nodiscard]] Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<f64> cens = {},
+/// `cens` (0 = uncensored, nonzero = right-censored) and `freq` may be empty.
+[[nodiscard]] Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<u8> cens = {},
                                         ArrayRef<f64> freq = {}, f64 alpha = 0.05,
                                         bool compute_ci = true) noexcept;
-[[nodiscard]] Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<f64> cens = {},
+[[nodiscard]] Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens = {},
                                         ArrayRef<f64> freq = {}, f64 alpha = 0.05,
                                         bool compute_ci = true, Allocator* alloc = nullptr);
 [[nodiscard]] Result<Fit2Result> betafit(ArrayRef<f64> x, f64 alpha = 0.05,
                                          bool compute_ci = true) noexcept;
 [[nodiscard]] Result<Fit2Result> nbinfit(ArrayRef<f64> x, f64 alpha = 0.05,
                                          bool compute_ci = true) noexcept;
-[[nodiscard]] Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<f64> cens = {},
+[[nodiscard]] Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<u8> cens = {},
                                        ArrayRef<f64> freq = {}, f64 alpha = 0.05,
                                        bool compute_ci = true) noexcept;
 [[nodiscard]] Result<Fit2Result> gpfit(ArrayRef<f64> x, f64 alpha = 0.05, bool compute_ci = true,
@@ -830,27 +833,45 @@ struct Fit3Result {
 /// Closed-form & censored MLE fitters (`cens` / `freq` may be empty).
 [[nodiscard]] Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens = {},
                                          ArrayRef<f64> freq = {}, f64 alpha = 0.05) noexcept;
-[[nodiscard]] Result<Fit1Result> expfit(ArrayRef<f64> x, ArrayRef<f64> cens = {},
+[[nodiscard]] Result<Fit1Result> expfit(ArrayRef<f64> x, ArrayRef<u8> cens = {},
                                         ArrayRef<f64> freq = {}, f64 alpha = 0.05) noexcept;
 [[nodiscard]] Result<Fit1Result> poissfit(ArrayRef<f64> x, f64 alpha = 0.05) noexcept;
 [[nodiscard]] Result<Fit2Result> unifit(ArrayRef<f64> x, f64 alpha = 0.05) noexcept;
 [[nodiscard]] Result<Fit1Result> binofit_scalar(f64 k, f64 n, f64 alpha = 0.05) noexcept;
 [[nodiscard]] Result<Fit1Result> raylfit(ArrayRef<f64> x, f64 alpha = 0.05) noexcept;
 
+struct ExplikeResult {
+    f64 nll = 0.0;
+    f64 avar = 0.0;
+};
+
+struct LognlikeResult {
+    f64 nll = 0.0;
+    f64 avar[4]{}; // 2x2 column-major asymptotic covariance
+
+    [[nodiscard]] MatRef<f64> avar_view() const noexcept KEEL_LIFETIMEBOUND {
+        return MatRef<f64>(ArrayRef<f64>(avar, 4), 2, 2);
+    }
+};
+
 /// Negative log-likelihoods (`cens` / `freq` may be empty).
-[[nodiscard]] f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens = {},
+[[nodiscard]] f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens = {},
                            ArrayRef<f64> freq = {}) noexcept;
-[[nodiscard]] f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens = {},
+[[nodiscard]] f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<u8> cens = {},
                           ArrayRef<f64> freq = {}) noexcept;
-[[nodiscard]] f64 explike(f64 mu, ArrayRef<f64> x, ArrayRef<f64> cens, ArrayRef<f64> freq,
-                          f64& out_avar) noexcept;
-[[nodiscard]] f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens = {},
-                           ArrayRef<f64> freq = {}, MutMatRef<f64> out_avar = {}) noexcept;
+[[nodiscard]] Result<ExplikeResult> explike_with_avar(f64 mu, ArrayRef<f64> x,
+                                                      ArrayRef<u8> cens = {},
+                                                      ArrayRef<f64> freq = {}) noexcept;
+[[nodiscard]] f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens = {},
+                           ArrayRef<f64> freq = {}) noexcept;
+[[nodiscard]] Result<LognlikeResult> lognlike_with_avar(f64 mu, f64 sigma, ArrayRef<f64> x,
+                                                        ArrayRef<u8> cens = {},
+                                                        ArrayRef<f64> freq = {}) noexcept;
 [[nodiscard]] f64 gamlike(f64 a, f64 b, ArrayRef<f64> x) noexcept;
 [[nodiscard]] f64 betalike(f64 a, f64 b, ArrayRef<f64> x) noexcept;
-[[nodiscard]] f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<f64> cens = {},
+[[nodiscard]] f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<u8> cens = {},
                           ArrayRef<f64> freq = {}) noexcept;
-[[nodiscard]] f64 evlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<f64> cens = {},
+[[nodiscard]] f64 evlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens = {},
                          ArrayRef<f64> freq = {}) noexcept;
 [[nodiscard]] f64 gevlike(f64 k, f64 sigma, f64 mu, ArrayRef<f64> x) noexcept;
 [[nodiscard]] f64 gplike(f64 k, f64 sigma, ArrayRef<f64> x) noexcept;
@@ -865,9 +886,10 @@ struct CholCovResult {
     usize cols = 0;
     usize non_pd_count = 0;
 
-    explicit CholCovResult(Allocator* alloc = nullptr) : t(alloc) {}
+    CholCovResult() noexcept = default;
+    explicit CholCovResult(Allocator* alloc) noexcept : t(alloc) {}
 
-    [[nodiscard]] MatRef<f64> view() const noexcept {
+    [[nodiscard]] MatRef<f64> view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(t.as_ref(), rows, cols);
     }
 };
@@ -882,15 +904,15 @@ struct CholCovResult {
 
 /// Genz (1992) Separation-of-Variables QMC integrator for `P(a <= X <= b)`, `X ~ N(0, L * L')`,
 /// where `l` is `d x d` column-major lower-triangular Cholesky factor.
-[[nodiscard]] f64 genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b,
-                                  usize max_evals = 10000, f64 tol = 1e-5,
-                                  Allocator* alloc = nullptr);
+[[nodiscard]] Result<f64> genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b,
+                                          usize max_evals = 10000, f64 tol = 1e-5,
+                                          Allocator* alloc = nullptr);
 
 /// Multivariate Student-t box probability `P(xl <= Y <= xu)`, `Y ~ t_df(0, corr)`, via antithetic MC
 /// (or exact 1-D `t_cdf` when `d == 1`). `l` is `d x d` column-major lower Cholesky of correlation matrix.
-[[nodiscard]] f64 mvtcdf_mc(MatRef<f64> l, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu,
-                            i32 n_samples, u64 seed = 0x9e3779b97f4a7c15ULL,
-                            Allocator* alloc = nullptr);
+[[nodiscard]] Result<f64> mvtcdf_mc(MatRef<f64> l, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu,
+                                    i32 n_samples, u64 seed = 0x9e3779b97f4a7c15ULL,
+                                    Allocator* alloc = nullptr);
 
 // ============================================================================
 // Robust Regression/Covariance, Canonical/Partial Correlation & Multiple Comparisons
@@ -919,9 +941,9 @@ enum class RobustWeight : u8 {
 [[nodiscard]] Error robustcov(MatRef<f64> x, MutMatRef<f64> out_sigma, MutArrayRef<f64> out_mu,
                               Allocator* alloc = nullptr);
 
-/// Partial correlation between columns of `y` (`n x py`) and `x` (`n x px`), controlling for
-/// other columns of `x` plus optional `z` (`n x pz`, may be `{}`). Writes `py x px` column-major `out_r`.
-[[nodiscard]] Error partialcorri(MatRef<f64> y, MatRef<f64> x, MatRef<f64> z, MutMatRef<f64> out_r,
+/// Partial correlation between columns of `x` (`n x px`) and `y` (`n x py`), controlling for
+/// other columns of `x` plus optional `z` (`n x pz`, may be `{}`). Writes `px x py` column-major `out_r`.
+[[nodiscard]] Error partialcorri(MatRef<f64> x, MatRef<f64> y, MatRef<f64> z, MutMatRef<f64> out_r,
                                  Allocator* alloc = nullptr);
 
 /// Canonical correlation analysis between `x` (`n x p`) and `y` (`n x q`), `n >= p + q`, `k = min(p, q)`.
@@ -968,8 +990,8 @@ struct TailBounds {
 [[nodiscard]] Result<TailBounds> corr_kendall_exact_lu(f64 tau, usize n,
                                                        Allocator* alloc = nullptr);
 [[nodiscard]] f64 corr_kendall_normal_pval(CorrTail tail, f64 tau, usize n) noexcept;
-[[nodiscard]] f64 corr_spearman_no_ties_pval(CorrTail tail, f64 rho, usize n,
-                                             Allocator* alloc = nullptr);
+[[nodiscard]] Result<f64> corr_spearman_no_ties_pval(CorrTail tail, f64 rho, usize n,
+                                                     Allocator* alloc = nullptr);
 [[nodiscard]] Result<TailBounds> corr_spearman_exact_midrank_lu(ArrayRef<f64> xr, ArrayRef<f64> yr,
                                                                 f64 d_obs,
                                                                 Allocator* alloc = nullptr);
@@ -1039,5 +1061,10 @@ struct OutlierBounds {
 [[nodiscard]] Result<f64> kmeans_lloyd(MatRef<f64> x, i32 max_iter, MutMatRef<f64> centroids,
                                        MutArrayRef<i32> out_idx, MutArrayRef<f64> out_sumd,
                                        Allocator* alloc = nullptr);
+[[nodiscard]] inline Result<f64> kmeans_lloyd(MatRef<f64> x, MutMatRef<f64> centroids,
+                                              MutArrayRef<i32> out_idx, MutArrayRef<f64> out_sumd,
+                                              Allocator* alloc = nullptr) {
+    return kmeans_lloyd(x, 100, centroids, out_idx, out_sumd, alloc);
+}
 
 } // namespace keel::stats

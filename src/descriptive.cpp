@@ -1,5 +1,7 @@
 #include "keel/stats.h"
 
+#include "keel/arena.h"
+
 namespace keel::stats {
 
 namespace {
@@ -125,37 +127,41 @@ f64 kurtosis(ArrayRef<f64> x, bool bias_corrected) noexcept {
     return ((nf - 1.0) / ((nf - 2.0) * (nf - 3.0))) * ((nf + 1.0) * k - 3.0 * (nf - 1.0)) + 3.0;
 }
 
-f64 cov(ArrayRef<f64> x, ArrayRef<f64> y, bool population) noexcept {
+Result<f64> cov(ArrayRef<f64> x, ArrayRef<f64> y, bool population) noexcept {
     const usize n = x.size();
-    if (n == 0 || y.size() != n) return qnan();
+    if (n == 0 || y.size() != n) return Error{ErrorCode::InvalidArgument};
     if (n == 1) {
-        if (!is_finite(x[0]) || !is_finite(y[0])) return qnan();
-        return population ? 0.0 : qnan();
+        if (!is_finite(x[0]) || !is_finite(y[0])) return Error{ErrorCode::InvalidArgument};
+        if (!population) return Error{ErrorCode::InvalidArgument};
+        return 0.0;
     }
     const f64 mx = mean(x);
     const f64 my = mean(y);
-    if (!is_finite(mx) || !is_finite(my)) return qnan();
+    if (!is_finite(mx) || !is_finite(my)) return Error{ErrorCode::InvalidArgument};
     f64 s = 0.0;
-    for (usize i = 0; i < n; ++i) s += (x[i] - mx) * (y[i] - my);
+    for (usize i = 0; i < n; ++i) {
+        if (!is_finite(x[i]) || !is_finite(y[i])) return Error{ErrorCode::InvalidArgument};
+        s += (x[i] - mx) * (y[i] - my);
+    }
     return s / as<f64>(population ? n : (n - 1));
 }
 
-f64 corrcoef(ArrayRef<f64> x, ArrayRef<f64> y) noexcept {
+Result<f64> corrcoef(ArrayRef<f64> x, ArrayRef<f64> y) noexcept {
     const usize n = x.size();
-    if (n < 2 || y.size() != n) return qnan();
+    if (n < 2 || y.size() != n) return Error{ErrorCode::InvalidArgument};
     const f64 mx = mean(x);
     const f64 my = mean(y);
-    if (!is_finite(mx) || !is_finite(my)) return qnan();
+    if (!is_finite(mx) || !is_finite(my)) return Error{ErrorCode::InvalidArgument};
     f64 sx = 0.0;
     f64 sy = 0.0;
     for (usize i = 0; i < n; ++i) {
+        if (!is_finite(x[i]) || !is_finite(y[i])) return Error{ErrorCode::InvalidArgument};
         const f64 adx = abs(x[i] - mx);
         const f64 ady = abs(y[i] - my);
-        if (is_nan(adx) || is_nan(ady)) return qnan();
         if (adx > sx) sx = adx;
         if (ady > sy) sy = ady;
     }
-    if (!(sx > 0.0) || !(sy > 0.0)) return qnan();
+    if (!(sx > 0.0) || !(sy > 0.0)) return Error{ErrorCode::Singular};
     const f64 inv_x = 1.0 / sx;
     const f64 inv_y = 1.0 / sy;
     f64 sxx = 0.0;
@@ -169,17 +175,18 @@ f64 corrcoef(ArrayRef<f64> x, ArrayRef<f64> y) noexcept {
         sxy += dx * dy;
     }
     const f64 denom = sqrt(sxx) * sqrt(syy);
-    if (!(denom > 0.0)) return qnan();
+    if (!(denom > 0.0)) return Error{ErrorCode::Singular};
     return clamp(sxy / denom, -1.0, 1.0);
 }
 
-f64 quantile(ArrayRef<f64> x, f64 p, Allocator* alloc) {
+Result<f64> quantile(ArrayRef<f64> x, f64 p, Allocator* alloc) {
     const usize n = x.size();
-    if (n == 0 || is_nan(p) || p < 0.0 || p > 1.0) return qnan();
-    Array<f64> sorted(alloc);
+    if (n == 0 || is_nan(p) || p < 0.0 || p > 1.0) return Error{ErrorCode::InvalidArgument};
+    ArenaTemp scratch = get_scratch(alloc);
+    Array<f64> sorted(scratch.allocator());
     sorted.resize(n);
     for (usize i = 0; i < n; ++i) {
-        if (is_nan(x[i])) return qnan();
+        if (is_nan(x[i])) return Error{ErrorCode::InvalidArgument};
         sorted[i] = x[i];
     }
     sort_f64(sorted.data(), n);
@@ -193,12 +200,14 @@ f64 quantile(ArrayRef<f64> x, f64 p, Allocator* alloc) {
     return sorted[lo] * (1.0 - frac) + sorted[lo + 1] * frac;
 }
 
-f64 median(ArrayRef<f64> x, Allocator* alloc) {
+Result<f64> median(ArrayRef<f64> x, Allocator* alloc) {
     return quantile(x, 0.5, alloc);
 }
 
-f64 iqr(ArrayRef<f64> x, Allocator* alloc) {
-    return quantile(x, 0.75, alloc) - quantile(x, 0.25, alloc);
+Result<f64> iqr(ArrayRef<f64> x, Allocator* alloc) {
+    KEEL_TRY_ASSIGN(const f64 q75, quantile(x, 0.75, alloc));
+    KEEL_TRY_ASSIGN(const f64 q25, quantile(x, 0.25, alloc));
+    return q75 - q25;
 }
 
 Error zscore(ArrayRef<f64> x, bool population, MutArrayRef<f64> out) noexcept {

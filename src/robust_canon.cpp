@@ -585,17 +585,17 @@ Error robustcov(MatRef<f64> x, MutMatRef<f64> out_sigma, MutArrayRef<f64> out_mu
 // Partial Correlation (partialcorri) & Canonical Correlation (canoncorr)
 // ============================================================================
 
-Error partialcorri(MatRef<f64> y, MatRef<f64> x, MatRef<f64> z, MutMatRef<f64> out_r,
+Error partialcorri(MatRef<f64> x, MatRef<f64> y, MatRef<f64> z, MutMatRef<f64> out_r,
                    Allocator* alloc) {
-    if (y.empty() || x.empty()) {
+    if (x.empty() || y.empty()) {
         return out_r.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
     }
-    const usize n = y.rows();
-    const usize py = y.cols();
+    const usize n = x.rows();
     const usize px = x.cols();
+    const usize py = y.cols();
     const usize pz = z.empty() ? 0u : z.cols();
-    if (x.rows() != n || (!z.empty() && z.rows() != n) || out_r.rows() != py ||
-        out_r.cols() != px) {
+    if (y.rows() != n || (!z.empty() && z.rows() != n) || out_r.rows() != px ||
+        out_r.cols() != py) {
         return Error{ErrorCode::InvalidArgument};
     }
     ArenaTemp scratch = get_scratch(alloc);
@@ -642,7 +642,7 @@ Error partialcorri(MatRef<f64> y, MatRef<f64> x, MatRef<f64> z, MutMatRef<f64> o
         for (usize i = 0; i < py; ++i) {
             residualise_col(c_mat.data(), n, p_ctrl, mm.data(), y.data() + i * n, y_res.data(),
                             scratch.allocator());
-            out_r(i, j) = pearson_centered(y_res.data(), x_res.data(), n);
+            out_r(j, i) = pearson_centered(x_res.data(), y_res.data(), n);
         }
     }
     return Error::ok();
@@ -690,12 +690,12 @@ Error canoncorr(MatRef<f64> x, MatRef<f64> y, MutMatRef<f64> out_a, MutMatRef<f6
     Array<f64> rx(n * p, 0.0, scratch.allocator());
     Array<f64> qy(n * n, 0.0, scratch.allocator());
     Array<f64> ry(n * q, 0.0, scratch.allocator());
-    (void)linalg::qr_householder(MatRef<f64>(xc.as_ref(), n, p),
-                                 MutMatRef<f64>(qx.as_mut_ref(), n, n),
-                                 MutMatRef<f64>(rx.as_mut_ref(), n, p), scratch.allocator());
-    (void)linalg::qr_householder(MatRef<f64>(yc.as_ref(), n, q),
-                                 MutMatRef<f64>(qy.as_mut_ref(), n, n),
-                                 MutMatRef<f64>(ry.as_mut_ref(), n, q), scratch.allocator());
+    KEEL_TRY(linalg::qr_householder(MatRef<f64>(xc.as_ref(), n, p),
+                                    MutMatRef<f64>(qx.as_mut_ref(), n, n),
+                                    MutMatRef<f64>(rx.as_mut_ref(), n, p), scratch.allocator()));
+    KEEL_TRY(linalg::qr_householder(MatRef<f64>(yc.as_ref(), n, q),
+                                    MutMatRef<f64>(qy.as_mut_ref(), n, n),
+                                    MutMatRef<f64>(ry.as_mut_ref(), n, q), scratch.allocator()));
 
     // M = QX(:, 0:p)' * QY(:, 0:q), size p x q col-major.
     Array<f64> m_mat(p * q, 0.0, scratch.allocator());
@@ -712,9 +712,9 @@ Error canoncorr(MatRef<f64> x, MatRef<f64> y, MutMatRef<f64> out_a, MutMatRef<f6
     Array<f64> u(p * p, 0.0, scratch.allocator());
     Array<f64> sval(k, 0.0, scratch.allocator());
     Array<f64> v(q * q, 0.0, scratch.allocator());
-    (void)linalg::svd_full(MatRef<f64>(m_mat.as_ref(), p, q), MutMatRef<f64>(u.as_mut_ref(), p, p),
-                           sval.as_mut_ref(), MutMatRef<f64>(v.as_mut_ref(), q, q),
-                           scratch.allocator());
+    KEEL_TRY(linalg::svd_full(MatRef<f64>(m_mat.as_ref(), p, q),
+                              MutMatRef<f64>(u.as_mut_ref(), p, p), sval.as_mut_ref(),
+                              MutMatRef<f64>(v.as_mut_ref(), q, q), scratch.allocator()));
 
     auto solve_upper = [](const f64* r_mat, usize r_rows, const f64* rhs, usize dim, usize cols,
                           f64* out_mat) noexcept {
