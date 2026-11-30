@@ -18,7 +18,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        4045dc6a01ab71cb4dc6aefc431bf77120e84de5
+        GIT_TAG        88be20a220cc77d29546d46054f70377ac2e0713
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -41,7 +41,7 @@ if(NOT TARGET keel::specfun)
     FetchContent_Declare(
         keel_specfun
         GIT_REPOSITORY https://github.com/keelcpp/specfun.git
-        GIT_TAG        5bda06b27447ae04f43f794dc1e690b285837cc8
+        GIT_TAG        4cd39ea9bfbc50e8e675ea62fc9a9cb8d16cd462
     )
     FetchContent_MakeAvailable(keel_specfun)
 endif()
@@ -64,7 +64,7 @@ if(NOT TARGET keel::linalg)
     FetchContent_Declare(
         keel_linalg
         GIT_REPOSITORY https://github.com/keelcpp/linalg.git
-        GIT_TAG        73638c6bb188aaadab2e86e0d56d28e4b481ad99
+        GIT_TAG        eb23b9c594ce01560cdfb751736072c304b611e1
     )
     FetchContent_MakeAvailable(keel_linalg)
 endif()
@@ -87,7 +87,7 @@ if(NOT TARGET keel::random)
     FetchContent_Declare(
         keel_random
         GIT_REPOSITORY https://github.com/keelcpp/random.git
-        GIT_TAG        4753286410e1fc0d10ea4914c0676900dde94dde
+        GIT_TAG        5d21cfb852bb43cec60be4c072af7608760bccac
     )
     FetchContent_MakeAvailable(keel_random)
 endif()
