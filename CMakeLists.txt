@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 project(keel_stats VERSION 1.1.0 LANGUAGES CXX)
 
 option(KEEL_STATS_NO_EXCEPTIONS_RTTI "Compile keel_stats without C++ exceptions and RTTI" OFF)
+option(KEEL_STATS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_stats" ${PROJECT_IS_TOP_LEVEL})
 option(KEEL_STATS_BUILD_TESTS "Build keel_stats unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
 
 if(NOT TARGET keel::keel)
@@ -18,7 +19,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        6c96ea217ed15efa7fba91b1ac893c680415b7ef
+        GIT_TAG        befcdeb5e42861791535c3a22948cf14f3b50241
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -41,7 +42,7 @@ if(NOT TARGET keel::specfun)
     FetchContent_Declare(
         keel_specfun
         GIT_REPOSITORY https://github.com/keelcpp/specfun.git
-        GIT_TAG        372e8eed69b0b4ca5db23fec8422c78ac260cd59
+        GIT_TAG        5b2c226547f7f88716df1ff5f4385a3efb67fbe1
     )
     FetchContent_MakeAvailable(keel_specfun)
 endif()
@@ -64,7 +65,7 @@ if(NOT TARGET keel::linalg)
     FetchContent_Declare(
         keel_linalg
         GIT_REPOSITORY https://github.com/keelcpp/linalg.git
-        GIT_TAG        3c161cfd07abf88a17499c11d90fab1bcab82ed9
+        GIT_TAG        39dcf46782966abeb9ce8893f55cfa0c2b2fcef0
     )
     FetchContent_MakeAvailable(keel_linalg)
 endif()
@@ -87,7 +88,7 @@ if(NOT TARGET keel::random)
     FetchContent_Declare(
         keel_random
         GIT_REPOSITORY https://github.com/keelcpp/random.git
-        GIT_TAG        b8596e428d0402027c4b0f8039915d89353d03f5
+        GIT_TAG        d24022d0c0c5667dc120c7c94667e9d8ea276827
     )
     FetchContent_MakeAvailable(keel_random)
 endif()
@@ -133,7 +134,6 @@ target_include_directories(keel_stats PUBLIC
 )
 
 if(MSVC)
-    target_compile_options(keel_stats PRIVATE /W4 /utf-8)
     if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -141,7 +141,6 @@ if(MSVC)
         target_compile_definitions(keel_stats PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    target_compile_options(keel_stats PRIVATE -Wall -Wextra -Wpedantic)
     if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
         target_compile_options(keel_stats PUBLIC -fno-exceptions -fno-rtti)
     endif()
@@ -151,17 +150,20 @@ if(KEEL_STATS_BUILD_TESTS)
     enable_testing()
 endif()
 
-if(COMMAND keel_enforce_guidelines)
-    keel_enforce_guidelines(keel_stats
-        SCOPE ALL
-        BAN_RAW_INTS ALL
-        BAN_RAW_FLOATS ALL
-        HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        STANDALONE_HEADERS ${KEEL_STATS_BUILD_TESTS}
-        TEST_NAME test_guidelines_headers
-        WARNINGS OFF
-    )
-endif()
+keel_enforce_guidelines(keel_stats
+    SCOPE ALL
+    BAN_STL ON
+    BAN_RAW_INTS ALL
+    BAN_RAW_FLOATS ALL
+    BAN_ARITHMETIC_STATIC_CAST ALL
+    ALLOW_STDEXCEPT OFF
+    HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    STANDALONE_HEADERS ${KEEL_STATS_BUILD_TESTS}
+    TEST_NAME test_guidelines_headers
+    WARNINGS ON
+    WARNINGS_AS_ERRORS ${KEEL_STATS_WARNINGS_AS_ERRORS}
+)
 
 include(CMakePackageConfigHelpers)
 install(TARGETS keel_stats EXPORT keel_statsTargets
@@ -194,19 +196,16 @@ install(FILES
 if(KEEL_STATS_BUILD_TESTS)
     add_executable(test_stats tests/test_stats.cpp)
     target_link_libraries(test_stats PRIVATE keel::stats)
-    if(MSVC)
-        target_compile_options(test_stats PRIVATE /W4 /utf-8)
-    else()
-        target_compile_options(test_stats PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    if(COMMAND keel_enforce_guidelines)
-        keel_enforce_guidelines(test_stats
-            SCOPE ALL
-            BAN_RAW_INTS ALL
-            BAN_RAW_FLOATS ALL
-            WARNINGS OFF
-        )
-    endif()
+    keel_enforce_guidelines(test_stats
+        SCOPE ALL
+        BAN_STL ON
+        BAN_RAW_INTS ALL
+        BAN_RAW_FLOATS ALL
+        BAN_ARITHMETIC_STATIC_CAST ALL
+        ALLOW_STDEXCEPT OFF
+        WARNINGS ON
+        WARNINGS_AS_ERRORS ${KEEL_STATS_WARNINGS_AS_ERRORS}
+    )
     add_test(NAME test_stats COMMAND test_stats)
 
     set(KEEL_DEP_INC_CLEAN "")
