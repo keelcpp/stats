@@ -62,8 +62,8 @@ void apply_ci_1d(f64 t, f64 se, f64 z, CiTransform tr, f64& lo, f64& hi) noexcep
                 return;
             }
             const f64 se_log = se / t;
-            lo = t * exp(-z * se_log);
-            hi = t * exp(z * se_log);
+            lo = t * keel::exp(-z * se_log);
+            hi = t * keel::exp(z * se_log);
             return;
         }
         case CiTransform::kLogit: {
@@ -73,9 +73,9 @@ void apply_ci_1d(f64 t, f64 se, f64 z, CiTransform tr, f64& lo, f64& hi) noexcep
                 return;
             }
             const f64 se_logit = se / (t * (1.0 - t));
-            const f64 logit = log(t / (1.0 - t));
-            lo = 1.0 / (1.0 + exp(-(logit - z * se_logit)));
-            hi = 1.0 / (1.0 + exp(-(logit + z * se_logit)));
+            const f64 logit = keel::log(t / (1.0 - t));
+            lo = 1.0 / (1.0 + keel::exp(-(logit - z * se_logit)));
+            hi = 1.0 / (1.0 + keel::exp(-(logit + z * se_logit)));
             return;
         }
     }
@@ -92,8 +92,8 @@ void wald_ci_from_hessian_2d(f64 t1, f64 t2, f64 h11, f64 h22, f64 h12, CiTransf
         out.ci2_hi = qnan;
         return;
     }
-    const f64 se1 = sqrt(max(h22 / det, 0.0));
-    const f64 se2 = sqrt(max(h11 / det, 0.0));
+    const f64 se1 = keel::sqrt(max(h22 / det, 0.0));
+    const f64 se2 = keel::sqrt(max(h11 / det, 0.0));
     const f64 z = norm_inv(1.0 - 0.5 * alpha, 0.0, 1.0);
     apply_ci_1d(t1, se1, z, tr1, out.ci1_lo, out.ci1_hi);
     apply_ci_1d(t2, se2, z, tr2, out.ci2_lo, out.ci2_hi);
@@ -102,8 +102,8 @@ void wald_ci_from_hessian_2d(f64 t1, f64 t2, f64 h11, f64 h22, f64 h12, CiTransf
 template <typename NllFn>
 void wald_ci_fd_2d(NllFn&& nll, f64 t1, f64 t2, CiTransform tr1, CiTransform tr2, f64 alpha,
                    Fit2Result& out) noexcept {
-    const f64 h1 = max(abs(t1), 1.0) * 1e-4;
-    const f64 h2 = max(abs(t2), 1.0) * 1e-4;
+    const f64 h1 = max(keel::abs(t1), 1.0) * 1e-4;
+    const f64 h2 = max(keel::abs(t2), 1.0) * 1e-4;
     const f64 f00 = nll(t1, t2);
     const f64 f1p = nll(t1 + h1, t2);
     const f64 f1m = nll(t1 - h1, t2);
@@ -128,9 +128,9 @@ f64 nll_gam_simple(f64 a, f64 b, ArrayRef<f64> xv) noexcept {
     f64 slx = 0.0;
     for (usize i = 0; i < xv.size(); ++i) {
         sx += xv[i];
-        slx += log(xv[i]);
+        slx += keel::log(xv[i]);
     }
-    return dn * stem::specfun::gammaln(a) + dn * a * log(b) - (a - 1.0) * slx + sx / b;
+    return dn * stem::specfun::gammaln(a) + dn * a * keel::log(b) - (a - 1.0) * slx + sx / b;
 }
 
 f64 nll_gam_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
@@ -146,17 +146,17 @@ f64 nll_gam_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64
         const f64 c = cens.empty() ? 0.0 : (cens[i] != 0u ? 1.0 : 0.0);
         const f64 u = 1.0 - c;
         nuw += f * u;
-        lxw += f * u * log(xv[i]);
+        lxw += f * u * keel::log(xv[i]);
         sxw += f * u * xv[i];
         if (c > 0.5 && f > 0.0) {
             const f64 q = stem::specfun::gammainc_upper(xv[i] / b, a);
             if (!(q > 0.0)) {
                 return Limits<f64>::infinity();
             }
-            s_cens -= f * log(q);
+            s_cens -= f * keel::log(q);
         }
     }
-    return nuw * (stem::specfun::gammaln(a) + a * log(b)) - (a - 1.0) * lxw + sxw / b + s_cens;
+    return nuw * (stem::specfun::gammaln(a) + a * keel::log(b)) - (a - 1.0) * lxw + sxw / b + s_cens;
 }
 
 f64 nll_wbl_simple(f64 a, f64 b, ArrayRef<f64> xv) noexcept {
@@ -164,22 +164,22 @@ f64 nll_wbl_simple(f64 a, f64 b, ArrayRef<f64> xv) noexcept {
         return Limits<f64>::infinity();
     }
     const f64 dn = as<f64>(xv.size());
-    const f64 la = log(a);
+    const f64 la = keel::log(a);
     f64 slx = 0.0;
     f64 sw = 0.0;
     for (usize i = 0; i < xv.size(); ++i) {
-        const f64 lxi = log(xv[i]);
+        const f64 lxi = keel::log(xv[i]);
         slx += lxi;
-        sw += exp(b * (lxi - la));
+        sw += keel::exp(b * (lxi - la));
     }
-    return -dn * log(b) + dn * b * la - (b - 1.0) * slx + sw;
+    return -dn * keel::log(b) + dn * b * la - (b - 1.0) * slx + sw;
 }
 
 f64 nll_wbl_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
     if (!(a > 0.0) || !(b > 0.0)) {
         return Limits<f64>::infinity();
     }
-    const f64 la = log(a);
+    const f64 la = keel::log(a);
     f64 nuw = 0.0;
     f64 lxw = 0.0;
     f64 sum_w = 0.0;
@@ -187,12 +187,12 @@ f64 nll_wbl_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64
         const f64 f = freq.empty() ? 1.0 : freq[i];
         const f64 c = cens.empty() ? 0.0 : (cens[i] != 0u ? 1.0 : 0.0);
         const f64 u = 1.0 - c;
-        const f64 lxi = log(xv[i]);
+        const f64 lxi = keel::log(xv[i]);
         nuw += f * u;
         lxw += f * u * lxi;
-        sum_w += f * exp(b * (lxi - la));
+        sum_w += f * keel::exp(b * (lxi - la));
     }
-    return nuw * (-log(b) + b * la) - (b - 1.0) * lxw + sum_w;
+    return nuw * (-keel::log(b) + b * la) - (b - 1.0) * lxw + sum_w;
 }
 
 f64 nll_ev_full(f64 mu, f64 sigma, ArrayRef<f64> xv, ArrayRef<u8> cens,
@@ -217,9 +217,9 @@ f64 nll_ev_full(f64 mu, f64 sigma, ArrayRef<f64> xv, ArrayRef<u8> cens,
         const f64 u = 1.0 - c;
         nuw += f * u;
         suw += f * u * t;
-        wexp += f * exp(t - t_max);
+        wexp += f * keel::exp(t - t_max);
     }
-    return nuw * log(sigma) - suw + exp(t_max) * wexp;
+    return nuw * keel::log(sigma) - suw + keel::exp(t_max) * wexp;
 }
 
 f64 nll_gp(f64 k, f64 sigma, ArrayRef<f64> xv) noexcept {
@@ -227,8 +227,8 @@ f64 nll_gp(f64 k, f64 sigma, ArrayRef<f64> xv) noexcept {
         return Limits<f64>::infinity();
     }
     const usize n = xv.size();
-    f64 nll = as<f64>(n) * log(sigma);
-    if (abs(k) < 1e-10) {
+    f64 nll = as<f64>(n) * keel::log(sigma);
+    if (keel::abs(k) < 1e-10) {
         f64 s = 0.0;
         for (usize i = 0; i < n; ++i) {
             s += xv[i];
@@ -243,14 +243,14 @@ f64 nll_gp(f64 k, f64 sigma, ArrayRef<f64> xv) noexcept {
     }
     f64 s = 0.0;
     for (usize i = 0; i < n; ++i) {
-        s += log1p(k * xv[i] * inv_sigma);
+        s += keel::log1p(k * xv[i] * inv_sigma);
     }
     return nll + (1.0 + 1.0 / k) * s;
 }
 
 void gp_nll_grad(f64 k, f64 sigma, ArrayRef<f64> xv, f64& gk, f64& gs) noexcept {
-    const f64 hk = max(abs(k), 1.0) * 1e-7;
-    const f64 hs = max(abs(sigma), 1.0) * 1e-7;
+    const f64 hk = max(keel::abs(k), 1.0) * 1e-7;
+    const f64 hs = max(keel::abs(sigma), 1.0) * 1e-7;
     gk = (nll_gp(k + hk, sigma, xv) - nll_gp(k - hk, sigma, xv)) / (2.0 * hk);
     gs = (nll_gp(k, sigma + hs, xv) - nll_gp(k, sigma - hs, xv)) / (2.0 * hs);
 }
@@ -260,11 +260,11 @@ f64 nll_gev(f64 k, f64 sigma, f64 mu, ArrayRef<f64> xv) noexcept {
         return Limits<f64>::infinity();
     }
     const usize n = xv.size();
-    f64 nll = as<f64>(n) * log(sigma);
-    if (abs(k) < 1e-10) {
+    f64 nll = as<f64>(n) * keel::log(sigma);
+    if (keel::abs(k) < 1e-10) {
         for (usize i = 0; i < n; ++i) {
             const f64 z = (xv[i] - mu) / sigma;
-            nll += z + exp(-z);
+            nll += z + keel::exp(-z);
         }
     } else {
         for (usize i = 0; i < n; ++i) {
@@ -272,8 +272,8 @@ f64 nll_gev(f64 k, f64 sigma, f64 mu, ArrayRef<f64> xv) noexcept {
             if (!(kz > -1.0)) {
                 return Limits<f64>::infinity();
             }
-            const f64 log_t = log1p(kz);
-            const f64 t_pow = exp(-log_t / k);
+            const f64 log_t = keel::log1p(kz);
+            const f64 t_pow = keel::exp(-log_t / k);
             nll += (1.0 + 1.0 / k) * log_t + t_pow;
         }
     }
@@ -317,26 +317,26 @@ Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
         f64 sum_log = 0.0;
         for (usize i = 0; i < n; ++i) {
             sum += x[i];
-            sum_log += log(x[i]);
+            sum_log += keel::log(x[i]);
         }
         const f64 mu = sum / as<f64>(n);
         const f64 mean_log = sum_log / as<f64>(n);
-        const f64 s = log(mu) - mean_log;
+        const f64 s = keel::log(mu) - mean_log;
         if (!(s > 0.0)) {
             a = Limits<f64>::infinity();
             b = 0.0;
         } else {
-            a = (3.0 - s + sqrt((s - 3.0) * (s - 3.0) + 24.0 * s)) / (12.0 * s);
+            a = (3.0 - s + keel::sqrt((s - 3.0) * (s - 3.0) + 24.0 * s)) / (12.0 * s);
             for (i32 it = 0; it < 50; ++it) {
-                const f64 fa = log(a) - digamma_local(a) - s;
+                const f64 fa = keel::log(a) - digamma_local(a) - s;
                 const f64 fpa = 1.0 / a - trigamma_local(a);
-                if (!(abs(fpa) > 1e-300)) {
+                if (!(keel::abs(fpa) > 1e-300)) {
                     break;
                 }
                 const f64 step = fa / fpa;
                 const f64 new_a = a - step;
                 a = (new_a > 0.0) ? new_a : (a * 0.5);
-                if (abs(step) < 1e-10 * max(a, 1.0)) {
+                if (keel::abs(step) < 1e-10 * max(a, 1.0)) {
                     break;
                 }
             }
@@ -351,15 +351,15 @@ Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
             nuw += f * u;
             sx += f * u * x[i];
-            slx += f * u * log(x[i]);
+            slx += f * u * keel::log(x[i]);
         }
         if (!(nuw >= 2.0)) {
             return Error{ErrorCode::InvalidArgument};
         }
         const f64 mean_uw = sx / nuw;
-        const f64 s_init = log(mean_uw) - slx / nuw;
+        const f64 s_init = keel::log(mean_uw) - slx / nuw;
         if (s_init > 0.0) {
-            a = (3.0 - s_init + sqrt((s_init - 3.0) * (s_init - 3.0) + 24.0 * s_init)) /
+            a = (3.0 - s_init + keel::sqrt((s_init - 3.0) * (s_init - 3.0) + 24.0 * s_init)) /
                 (12.0 * s_init);
             b = mean_uw / a;
         } else {
@@ -369,11 +369,11 @@ Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
         auto nll = [&](f64 aa, f64 bb) noexcept { return nll_gam_full(aa, bb, x, cens, freq); };
         f64 f_cur = nll(a, b);
         for (i32 it = 0; it < 100; ++it) {
-            const f64 ha = max(abs(a), 1.0) * 1e-5;
-            const f64 hb = max(abs(b), 1.0) * 1e-5;
+            const f64 ha = max(keel::abs(a), 1.0) * 1e-5;
+            const f64 hb = max(keel::abs(b), 1.0) * 1e-5;
             const f64 ga = (nll(a + ha, b) - nll(a - ha, b)) / (2.0 * ha);
             const f64 gb = (nll(a, b + hb) - nll(a, b - hb)) / (2.0 * hb);
-            if (!is_finite(ga) || !is_finite(gb) || sqrt(ga * ga + gb * gb) < 1e-12) {
+            if (!is_finite(ga) || !is_finite(gb) || keel::sqrt(ga * ga + gb * gb) < 1e-12) {
                 break;
             }
             const f64 haa = (nll(a + ha, b) - 2.0 * f_cur + nll(a - ha, b)) / (ha * ha);
@@ -412,7 +412,7 @@ Result<Fit2Result> gamfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             if (!ok) {
                 break;
             }
-            if (abs(sc * da) + abs(sc * db) < 1e-12 * (abs(a) + abs(b) + 1.0)) {
+            if (keel::abs(sc * da) + keel::abs(sc * db) < 1e-12 * (keel::abs(a) + keel::abs(b) + 1.0)) {
                 break;
             }
         }
@@ -468,7 +468,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
         f64 sum_log = 0.0;
         f64 lx_max = -Limits<f64>::infinity();
         for (usize i = 0; i < n; ++i) {
-            lx[i] = log(x[i]);
+            lx[i] = keel::log(x[i]);
             sum_log += lx[i];
             if (lx[i] > lx_max) {
                 lx_max = lx[i];
@@ -480,11 +480,11 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             const f64 d = lx[i] - mean_log;
             v2 += d * d;
         }
-        const f64 sd_log = sqrt(v2 / as<f64>(n));
+        const f64 sd_log = keel::sqrt(v2 / as<f64>(n));
         if (!(sd_log > 0.0)) {
             return Error{ErrorCode::Singular};
         }
-        b = kPi / (sd_log * sqrt(6.0));
+        b = kPi / (sd_log * keel::sqrt(6.0));
         if (!(b > 0.1) || !is_finite(b)) {
             b = 1.0;
         }
@@ -495,7 +495,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             f64 s2 = 0.0;
             for (usize i = 0; i < n; ++i) {
                 const f64 d = lx[i] - lx_max;
-                const f64 w = exp(b * d);
+                const f64 w = keel::exp(b * d);
                 s0 += w;
                 s1 += w * d;
                 s2 += w * d * d;
@@ -504,21 +504,21 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             const f64 g = 1.0 / b + (mean_log - lx_max) - r_val;
             const f64 dr = (s2 * s0 - s1 * s1) / (s0 * s0);
             const f64 dg = -1.0 / (b * b) - dr;
-            if (!(abs(dg) > 1e-300)) {
+            if (!(keel::abs(dg) > 1e-300)) {
                 break;
             }
             const f64 step = g / dg;
             const f64 new_b = b - step;
             b = (new_b > 0.0) ? new_b : (b * 0.5);
-            if (abs(step) < 1e-10 * max(b, 1.0)) {
+            if (keel::abs(step) < 1e-10 * max(b, 1.0)) {
                 break;
             }
         }
         f64 s_pow = 0.0;
         for (usize i = 0; i < n; ++i) {
-            s_pow += exp(b * (lx[i] - lx_max));
+            s_pow += keel::exp(b * (lx[i] - lx_max));
         }
-        a = exp(lx_max + log(s_pow / as<f64>(n)) / b);
+        a = keel::exp(lx_max + keel::log(s_pow / as<f64>(n)) / b);
     } else {
         ArenaTemp scratch = get_scratch(alloc);
         Array<f64> lx(n, 0.0, scratch.allocator());
@@ -526,7 +526,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
         f64 nuw_init = 0.0;
         f64 sum_lx = 0.0;
         for (usize i = 0; i < n; ++i) {
-            lx[i] = log(x[i]);
+            lx[i] = keel::log(x[i]);
             if (lx[i] > lx_max) {
                 lx_max = lx[i];
             }
@@ -546,8 +546,8 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             const f64 d = lx[i] - mean_log;
             v2 += f * u * d * d;
         }
-        const f64 sd_log = sqrt(v2 / nuw_init);
-        f64 bcur = kPi / (sd_log * sqrt(6.0) + 1e-12);
+        const f64 sd_log = keel::sqrt(v2 / nuw_init);
+        f64 bcur = kPi / (sd_log * keel::sqrt(6.0) + 1e-12);
         if (!(bcur > 0.05) || !is_finite(bcur)) {
             bcur = 1.0;
         }
@@ -557,23 +557,23 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             for (usize i = 0; i < n; ++i) {
                 const f64 f = freq.empty() ? 1.0 : freq[i];
                 const f64 u = (cens.empty() || cens[i] == 0u) ? 1.0 : 0.0;
-                s += f * exp(bv * (lx[i] - lx_max));
+                s += f * keel::exp(bv * (lx[i] - lx_max));
                 u_sum += f * u;
             }
             if (!(u_sum > 0.0) || !(s > 0.0)) {
                 return Limits<f64>::quiet_nan();
             }
-            return exp(lx_max + log(s / u_sum) / bv);
+            return keel::exp(lx_max + keel::log(s / u_sum) / bv);
         };
         auto nll_at_b = [&](f64 bv) noexcept -> f64 {
             return nll_wbl_full(profile_a(bv), bv, x, cens, freq);
         };
         f64 f_cur = nll_at_b(bcur);
         for (i32 it = 0; it < 100; ++it) {
-            const f64 h = max(abs(bcur), 1.0) * 1e-6;
+            const f64 h = max(keel::abs(bcur), 1.0) * 1e-6;
             const f64 g = (nll_at_b(bcur + h) - nll_at_b(bcur - h)) / (2.0 * h);
             const f64 hh = (nll_at_b(bcur + h) - 2.0 * f_cur + nll_at_b(bcur - h)) / (h * h);
-            if (!is_finite(g) || !is_finite(hh) || abs(hh) < 1e-300) {
+            if (!is_finite(g) || !is_finite(hh) || keel::abs(hh) < 1e-300) {
                 break;
             }
             const f64 step = (hh > 0.0) ? (g / hh) : g;
@@ -595,7 +595,7 @@ Result<Fit2Result> wblfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq
             if (!ok) {
                 break;
             }
-            if (abs(sc * step) < 1e-12 * max(bcur, 1.0)) {
+            if (keel::abs(sc * step) < 1e-12 * max(bcur, 1.0)) {
                 break;
             }
         }
@@ -631,8 +631,8 @@ Result<Fit2Result> betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept
             return Error{ErrorCode::InvalidArgument};
         }
         sum_x += v;
-        sum_log_x += log(v);
-        sum_log_1mx += log1p(-v);
+        sum_log_x += keel::log(v);
+        sum_log_1mx += keel::log1p(-v);
     }
     const f64 dn = as<f64>(n);
     const f64 mean_x = sum_x / dn;
@@ -665,7 +665,7 @@ Result<Fit2Result> betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept
         const f64 j22 = trigamma_local(b) - tab;
         const f64 j12 = -tab;
         const f64 det = j11 * j22 - j12 * j12;
-        if (!(abs(det) > 1e-300)) {
+        if (!(keel::abs(det) > 1e-300)) {
             break;
         }
         const f64 da = (j22 * f1 - j12 * f2) / det;
@@ -679,7 +679,7 @@ Result<Fit2Result> betafit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept
         }
         a -= step * da;
         b -= step * db;
-        if (abs(step * da) + abs(step * db) < 1e-10 * (abs(a) + abs(b) + 1.0)) {
+        if (keel::abs(step * da) + keel::abs(step * db) < 1e-10 * (keel::abs(a) + keel::abs(b) + 1.0)) {
             break;
         }
     }
@@ -704,7 +704,7 @@ Result<Fit2Result> nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept
     f64 sum = 0.0;
     for (usize i = 0; i < n; ++i) {
         const f64 v = x[i];
-        if (!(v >= 0.0) || !is_finite(v) || abs(v - round(v)) > 1e-9) {
+        if (!(v >= 0.0) || !is_finite(v) || keel::abs(v - keel::round(v)) > 1e-9) {
             return Error{ErrorCode::InvalidArgument};
         }
         sum += v;
@@ -733,14 +733,14 @@ Result<Fit2Result> nbinfit(ArrayRef<f64> x, f64 alpha, bool compute_ci) noexcept
             s1 += digamma_local(x[i] + r) - digamma_local(r);
             s2 += trigamma_local(x[i] + r) - trigamma_local(r);
         }
-        const f64 f_val = s1 + dn * log(frac);
+        const f64 f_val = s1 + dn * keel::log(frac);
         const f64 fp = s2 + dn * mean_x / (r * (r + mean_x));
-        if (!(abs(fp) > 1e-300)) {
+        if (!(keel::abs(fp) > 1e-300)) {
             break;
         }
         const f64 step = f_val / fp;
         r = (r - step > 0.0) ? (r - step) : (r * 0.5);
-        if (abs(step) < 1e-10 * max(r, 1.0)) {
+        if (keel::abs(step) < 1e-10 * max(r, 1.0)) {
             break;
         }
     }
@@ -811,7 +811,7 @@ Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq,
         var_uw = 1.0;
     }
 
-    f64 sigma = sqrt(6.0 * var_uw) / kPi;
+    f64 sigma = keel::sqrt(6.0 * var_uw) / kPi;
     if (!(sigma > 0.0) || !is_finite(sigma)) {
         sigma = 1.0;
     }
@@ -831,38 +831,38 @@ Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq,
             f64 t_sum = 0.0;
             f64 u_sum = 0.0;
             for (usize i = 0; i < n; ++i) {
-                const f64 e = exp((x[i] - x_max) / sigma);
+                const f64 e = keel::exp((x[i] - x_max) / sigma);
                 t_sum += e;
                 u_sum += (x[i] - x_max) * e;
             }
             const f64 mean_w = x_max + u_sum / t_sum;
             f64 var_w = 0.0;
             for (usize i = 0; i < n; ++i) {
-                const f64 e = exp((x[i] - x_max) / sigma);
+                const f64 e = keel::exp((x[i] - x_max) / sigma);
                 const f64 d = x[i] - mean_w;
                 var_w += d * d * e;
             }
             var_w /= t_sum;
             const f64 f_val = mean_w - mean_v - sigma;
             const f64 fp = -var_w / (sigma * sigma) - 1.0;
-            if (!(abs(fp) > 1e-300)) {
+            if (!(keel::abs(fp) > 1e-300)) {
                 break;
             }
             const f64 step = f_val / fp;
             sigma = (sigma - step > 0.0) ? (sigma - step) : (sigma * 0.5);
-            if (abs(step) < 1e-12 * max(sigma, 1.0)) {
+            if (keel::abs(step) < 1e-12 * max(sigma, 1.0)) {
                 break;
             }
         }
         f64 t_sum = 0.0;
         for (usize i = 0; i < n; ++i) {
-            t_sum += exp((x[i] - x_max) / sigma);
+            t_sum += keel::exp((x[i] - x_max) / sigma);
         }
-        mu = x_max + sigma * (log(t_sum) - log(as<f64>(n)));
+        mu = x_max + sigma * (keel::log(t_sum) - keel::log(as<f64>(n)));
     } else {
         auto grad = [&](f64 m, f64 s, f64& gm, f64& gs) noexcept {
-            const f64 hm = max(abs(m), 1.0) * 1e-6;
-            const f64 hs = max(abs(s), 1.0) * 1e-6;
+            const f64 hm = max(keel::abs(m), 1.0) * 1e-6;
+            const f64 hs = max(keel::abs(s), 1.0) * 1e-6;
             gm = (nll_ev_full(m + hm, s, x, cens, freq) - nll_ev_full(m - hm, s, x, cens, freq)) /
                  (2.0 * hm);
             gs = (nll_ev_full(m, s + hs, x, cens, freq) - nll_ev_full(m, s - hs, x, cens, freq)) /
@@ -872,11 +872,11 @@ Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq,
         for (i32 it = 0; it < 100; ++it) {
             f64 gm = 0.0, gs = 0.0;
             grad(mu, sigma, gm, gs);
-            if (!is_finite(gm) || !is_finite(gs) || sqrt(gm * gm + gs * gs) < 1e-12) {
+            if (!is_finite(gm) || !is_finite(gs) || keel::sqrt(gm * gm + gs * gs) < 1e-12) {
                 break;
             }
-            const f64 hm = max(abs(mu), 1.0) * 1e-5;
-            const f64 hs = max(abs(sigma), 1.0) * 1e-5;
+            const f64 hm = max(keel::abs(mu), 1.0) * 1e-5;
+            const f64 hs = max(keel::abs(sigma), 1.0) * 1e-5;
             f64 gm_mp = 0.0, gs_mp = 0.0, gm_mm = 0.0, gs_mm = 0.0;
             f64 gm_sp = 0.0, gs_sp = 0.0, gm_sm = 0.0, gs_sm = 0.0;
             grad(mu + hm, sigma, gm_mp, gs_mp);
@@ -917,7 +917,7 @@ Result<Fit2Result> evfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq,
             if (!ok) {
                 break;
             }
-            if (abs(step * dm) + abs(step * ds) < 1e-12 * (abs(mu) + abs(sigma) + 1.0)) {
+            if (keel::abs(step * dm) + keel::abs(step * ds) < 1e-12 * (keel::abs(mu) + keel::abs(sigma) + 1.0)) {
                 break;
             }
         }
@@ -964,7 +964,7 @@ Result<Fit2Result> gpfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator*
     const f64 denom = beta0 - 2.0 * beta1;
     f64 k_hat = 0.0;
     f64 sigma_hat = beta0;
-    if (abs(denom) >= 1e-300 && is_finite(denom)) {
+    if (keel::abs(denom) >= 1e-300 && is_finite(denom)) {
         k_hat = 2.0 - beta0 / denom;
         sigma_hat = 2.0 * beta0 * beta1 / denom;
         if (!(sigma_hat > 0.0) || !is_finite(sigma_hat)) {
@@ -984,11 +984,11 @@ Result<Fit2Result> gpfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator*
     for (i32 it = 0; it < 100; ++it) {
         f64 gk = 0.0, gs = 0.0;
         gp_nll_grad(k_hat, sigma_hat, x, gk, gs);
-        if (!is_finite(gk) || !is_finite(gs) || sqrt(gk * gk + gs * gs) < 1e-12) {
+        if (!is_finite(gk) || !is_finite(gs) || keel::sqrt(gk * gk + gs * gs) < 1e-12) {
             break;
         }
-        const f64 hk = max(abs(k_hat), 1.0) * 1e-6;
-        const f64 hs = max(abs(sigma_hat), 1.0) * 1e-6;
+        const f64 hk = max(keel::abs(k_hat), 1.0) * 1e-6;
+        const f64 hs = max(keel::abs(sigma_hat), 1.0) * 1e-6;
         f64 gk_kp = 0.0, gs_kp = 0.0, gk_km = 0.0, gs_km = 0.0;
         f64 gk_sp = 0.0, gs_sp = 0.0, gk_sm = 0.0, gs_sm = 0.0;
         gp_nll_grad(k_hat + hk, sigma_hat, x, gk_kp, gs_kp);
@@ -1029,7 +1029,7 @@ Result<Fit2Result> gpfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator*
         if (!improved) {
             break;
         }
-        if (abs(step * dk) + abs(step * ds) < 1e-12 * (abs(k_hat) + abs(sigma_hat) + 1.0)) {
+        if (keel::abs(step * dk) + keel::abs(step * ds) < 1e-12 * (keel::abs(k_hat) + keel::abs(sigma_hat) + 1.0)) {
             break;
         }
     }
@@ -1075,7 +1075,7 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
         const f64 d = xs[i] - b0;
         sample_var += d * d;
     }
-    const f64 sample_sd = sqrt(sample_var / (dn - 1.0));
+    const f64 sample_sd = keel::sqrt(sample_var / (dn - 1.0));
     if (!(sample_sd > 0.0)) {
         return Error{ErrorCode::Singular};
     }
@@ -1083,23 +1083,23 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
     constexpr f64 kLn2Ln3 = 0.6309297535714574;
     const f64 denom = 3.0 * b2 - b0;
     f64 k_init = 0.0;
-    if (abs(denom) > 1e-300) {
+    if (keel::abs(denom) > 1e-300) {
         const f64 c = (2.0 * b1 - b0) / denom - kLn2Ln3;
         k_init = clamp(7.8590 * c + 2.9554 * c * c, -0.45, 0.45);
     }
-    f64 sigma_init = sample_sd * sqrt(6.0) / kPi;
-    if (abs(k_init) < 1e-6) {
-        sigma_init = (2.0 * b1 - b0) / log(2.0);
+    f64 sigma_init = sample_sd * keel::sqrt(6.0) / kPi;
+    if (keel::abs(k_init) < 1e-6) {
+        sigma_init = (2.0 * b1 - b0) / keel::log(2.0);
     } else {
         const f64 gam_1pk = stem::specfun::gamma(1.0 + k_init);
-        const f64 one_m_2nk = 1.0 - pow(2.0, -k_init);
+        const f64 one_m_2nk = 1.0 - keel::pow(2.0, -k_init);
         sigma_init = k_init * (2.0 * b1 - b0) / (gam_1pk * one_m_2nk);
     }
     if (!(sigma_init > 0.0) || !is_finite(sigma_init)) {
-        sigma_init = sample_sd * sqrt(6.0) / kPi;
+        sigma_init = sample_sd * keel::sqrt(6.0) / kPi;
     }
     f64 mu_init = 0.0;
-    if (abs(k_init) < 1e-6) {
+    if (keel::abs(k_init) < 1e-6) {
         mu_init = b0 - sigma_init * kEulerGamma;
     } else {
         mu_init = b0 - sigma_init * (1.0 - stem::specfun::gamma(1.0 + k_init)) / k_init;
@@ -1109,7 +1109,7 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
         if (!(sv > 0.0)) {
             return false;
         }
-        if (abs(kv) < 1e-10) {
+        if (keel::abs(kv) < 1e-10) {
             return true;
         }
         for (usize i = 0; i < n; ++i) {
@@ -1122,7 +1122,7 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
 
     if (!feasible(k_init, sigma_init, mu_init)) {
         k_init = 0.0;
-        sigma_init = sample_sd * sqrt(6.0) / kPi;
+        sigma_init = sample_sd * keel::sqrt(6.0) / kPi;
         mu_init = b0 - kEulerGamma * sigma_init;
     }
 
@@ -1132,21 +1132,21 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
     f64 f_cur = nll_gev(k, sigma, mu, x);
     if (!is_finite(f_cur)) {
         k = 0.0;
-        sigma = sample_sd * sqrt(6.0) / kPi;
+        sigma = sample_sd * keel::sqrt(6.0) / kPi;
         mu = b0 - kEulerGamma * sigma;
         f_cur = nll_gev(k, sigma, mu, x);
     }
 
     auto nll = [&](f64 kv, f64 sv, f64 mv) noexcept { return nll_gev(kv, sv, mv, x); };
     for (i32 it = 0; it < 200; ++it) {
-        const f64 hk = max(abs(k), 0.5) * 1e-5;
-        const f64 hs = max(abs(sigma), 1.0) * 1e-5;
-        const f64 hm = max(abs(mu), 1.0) * 1e-5;
+        const f64 hk = max(keel::abs(k), 0.5) * 1e-5;
+        const f64 hs = max(keel::abs(sigma), 1.0) * 1e-5;
+        const f64 hm = max(keel::abs(mu), 1.0) * 1e-5;
         const f64 gk = (nll(k + hk, sigma, mu) - nll(k - hk, sigma, mu)) / (2.0 * hk);
         const f64 gs = (nll(k, sigma + hs, mu) - nll(k, sigma - hs, mu)) / (2.0 * hs);
         const f64 gm = (nll(k, sigma, mu + hm) - nll(k, sigma, mu - hm)) / (2.0 * hm);
         if (!is_finite(gk) || !is_finite(gs) || !is_finite(gm) ||
-            sqrt(gk * gk + gs * gs + gm * gm) < 1e-12) {
+            keel::sqrt(gk * gk + gs * gs + gm * gm) < 1e-12) {
             break;
         }
         const f64 hkk = (nll(k + hk, sigma, mu) - 2.0 * f_cur + nll(k - hk, sigma, mu)) / (hk * hk);
@@ -1166,7 +1166,7 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
         f64 dk = -gk;
         f64 ds = -gs;
         f64 dm = -gm;
-        if (abs(det) > 1e-300) {
+        if (keel::abs(det) > 1e-300) {
             const f64 b1n = -gk;
             const f64 b2n = -gs;
             const f64 b3n = -gm;
@@ -1208,8 +1208,8 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
         if (!ok) {
             break;
         }
-        if (abs(sc * dk) + abs(sc * ds) + abs(sc * dm) <
-            1e-12 * (abs(k) + abs(sigma) + abs(mu) + 1.0)) {
+        if (keel::abs(sc * dk) + keel::abs(sc * ds) + keel::abs(sc * dm) <
+            1e-12 * (keel::abs(k) + keel::abs(sigma) + keel::abs(mu) + 1.0)) {
             break;
         }
     }
@@ -1217,9 +1217,9 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
     Fit3Result out{k, sigma, mu, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     if (compute_ci) {
         const f64 qnan = Limits<f64>::quiet_nan();
-        const f64 hk = max(abs(k), 0.5) * 1e-5;
-        const f64 hs = max(abs(sigma), 1.0) * 1e-5;
-        const f64 hm = max(abs(mu), 1.0) * 1e-5;
+        const f64 hk = max(keel::abs(k), 0.5) * 1e-5;
+        const f64 hs = max(keel::abs(sigma), 1.0) * 1e-5;
+        const f64 hm = max(keel::abs(mu), 1.0) * 1e-5;
         const f64 f00 = nll(k, sigma, mu);
         const f64 hkk = (nll(k + hk, sigma, mu) - 2.0 * f00 + nll(k - hk, sigma, mu)) / (hk * hk);
         const f64 hss = (nll(k, sigma + hs, mu) - 2.0 * f00 + nll(k, sigma - hs, mu)) / (hs * hs);
@@ -1239,15 +1239,15 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
             out.ci1_lo = out.ci1_hi = out.ci2_lo = out.ci2_hi = out.ci3_lo = out.ci3_hi = qnan;
             return out;
         }
-        const f64 se_k = sqrt(max((hss * hmm - hsm * hsm) / det, 0.0));
-        const f64 se_s = sqrt(max((hkk * hmm - hkm * hkm) / det, 0.0));
-        const f64 se_m = sqrt(max((hkk * hss - hks * hks) / det, 0.0));
+        const f64 se_k = keel::sqrt(max((hss * hmm - hsm * hsm) / det, 0.0));
+        const f64 se_s = keel::sqrt(max((hkk * hmm - hkm * hkm) / det, 0.0));
+        const f64 se_m = keel::sqrt(max((hkk * hss - hks * hks) / det, 0.0));
         const f64 z = norm_inv(1.0 - 0.5 * alpha, 0.0, 1.0);
         const f64 se_log_s = (sigma > 0.0) ? (se_s / sigma) : 0.0;
         out.ci1_lo = k - z * se_k;
         out.ci1_hi = k + z * se_k;
-        out.ci2_lo = sigma * exp(-z * se_log_s);
-        out.ci2_hi = sigma * exp(z * se_log_s);
+        out.ci2_lo = sigma * keel::exp(-z * se_log_s);
+        out.ci2_hi = sigma * keel::exp(z * se_log_s);
         out.ci3_lo = mu - z * se_m;
         out.ci3_hi = mu + z * se_m;
     }

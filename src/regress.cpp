@@ -20,7 +20,7 @@ bool cholesky_col(const f64* M, f64* L, usize d) noexcept {
         f64 s = M[j + j * d];
         for (usize k = 0; k < j; ++k) s -= L[j + k * d] * L[j + k * d];
         if (!(s > 0.0) || !is_finite(s)) return false;
-        const f64 ljj = sqrt(s);
+        const f64 ljj = keel::sqrt(s);
         L[j + j * d] = ljj;
         for (usize i = j + 1; i < d; ++i) {
             f64 t = M[i + j * d];
@@ -51,9 +51,9 @@ void back_solve_col(const f64* L, f64* x, const f64* z, usize d) noexcept {
 bool gauss_solve_row(f64* M, f64* b, usize p) noexcept {
     for (usize k = 0; k < p; ++k) {
         usize piv = k;
-        f64 pmax = abs(M[k * p + k]);
+        f64 pmax = keel::abs(M[k * p + k]);
         for (usize rr = k + 1; rr < p; ++rr) {
-            const f64 v = abs(M[rr * p + k]);
+            const f64 v = keel::abs(M[rr * p + k]);
             if (v > pmax) {
                 pmax = v;
                 piv = rr;
@@ -80,8 +80,8 @@ bool gauss_solve_row(f64* M, f64* b, usize p) noexcept {
 }
 
 inline f64 sigmoid(f64 x) noexcept {
-    if (x > 0.0) return 1.0 / (1.0 + exp(-x));
-    const f64 e = exp(x);
+    if (x > 0.0) return 1.0 / (1.0 + keel::exp(-x));
+    const f64 e = keel::exp(x);
     return e / (1.0 + e);
 }
 
@@ -92,9 +92,9 @@ inline f64 inv_link(f64 e, GlmLink link) noexcept {
         case GlmLink::Logit:
             return sigmoid(e);
         case GlmLink::Log:
-            return exp(clamp(e, -500.0, 500.0));
+            return keel::exp(clamp(e, -500.0, 500.0));
         case GlmLink::Reciprocal: {
-            const f64 r = (abs(e) > 1e-300) ? e : ((e < 0.0) ? -1e-300 : 1e-300);
+            const f64 r = (keel::abs(e) > 1e-300) ? e : ((e < 0.0) ? -1e-300 : 1e-300);
             return 1.0 / r;
         }
         case GlmLink::Probit:
@@ -114,7 +114,7 @@ inline f64 deta_dmu(f64 mu, GlmLink link) noexcept {
         case GlmLink::Log:
             return 1.0 / max(mu, 1e-12);
         case GlmLink::Reciprocal: {
-            const f64 m = (abs(mu) > 1e-300) ? mu : 1e-300;
+            const f64 m = (keel::abs(mu) > 1e-300) ? mu : 1e-300;
             return -1.0 / (m * m);
         }
         case GlmLink::Probit: {
@@ -174,20 +174,20 @@ inline f64 dev_term(f64 y, f64 mu, GlmDist d) noexcept {
             const f64 m = clamp(mu, 1e-12, 1.0 - 1e-12);
             const f64 yy = clamp(y, 0.0, 1.0);
             f64 t = 0.0;
-            if (yy > 0.0) t += yy * log(yy / m);
-            if (yy < 1.0) t += (1.0 - yy) * log((1.0 - yy) / (1.0 - m));
+            if (yy > 0.0) t += yy * keel::log(yy / m);
+            if (yy < 1.0) t += (1.0 - yy) * keel::log((1.0 - yy) / (1.0 - m));
             return 2.0 * t;
         }
         case GlmDist::Poisson: {
             const f64 m = max(mu, 1e-12);
             const f64 yy = max(y, 0.0);
-            const f64 term_y = (yy > 0.0) ? (yy * log(yy / m)) : 0.0;
+            const f64 term_y = (yy > 0.0) ? (yy * keel::log(yy / m)) : 0.0;
             return 2.0 * (term_y - (yy - m));
         }
         case GlmDist::Gamma: {
             const f64 m = max(mu, 1e-12);
             const f64 yy = max(y, 1e-12);
-            return 2.0 * (-log(yy / m) + (yy - m) / m);
+            return 2.0 * (-keel::log(yy / m) + (yy - m) / m);
         }
         case GlmDist::InverseGaussian: {
             const f64 m = max(mu, 1e-12);
@@ -256,7 +256,7 @@ Result<f64> lscov_impl(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> diag_weight
             for (usize i = 0; i < n; ++i) {
                 const f64 vij = full_cov_v(i, j);
                 const f64 vji = full_cov_v(j, i);
-                if (!is_finite(vij) || abs(vij - vji) > 1e-10 * (1.0 + abs(vij))) {
+                if (!is_finite(vij) || keel::abs(vij - vji) > 1e-10 * (1.0 + keel::abs(vij))) {
                     return Error{ErrorCode::InvalidArgument};
                 }
                 V[i + j * n] = 0.5 * (vij + vji);
@@ -338,7 +338,7 @@ Result<f64> lscov_impl(MatRef<f64> a, ArrayRef<f64> b, ArrayRef<f64> diag_weight
     }
     for (usize j = 0; j < p; ++j) {
         const f64 v = out_s(j, j);
-        out_stdx[j] = is_nan(v) ? v : sqrt(max(v, 0.0));
+        out_stdx[j] = is_nan(v) ? v : keel::sqrt(max(v, 0.0));
     }
     return out_mse;
 }
@@ -414,7 +414,7 @@ Result<RegressStats> regress(MatRef<f64> x, ArrayRef<f64> y, f64 alpha, MutArray
 
     const f64 tcrit = (df_err > 0.0) ? t_inv(1.0 - alpha / 2.0, df_err) : 0.0;
     for (usize j = 0; j < p; ++j) {
-        const f64 se = (!is_nan(sigma2) && inv_diag[j] > 0.0) ? sqrt(sigma2 * inv_diag[j]) : nan_v;
+        const f64 se = (!is_nan(sigma2) && inv_diag[j] > 0.0) ? keel::sqrt(sigma2 * inv_diag[j]) : nan_v;
         out_bint(j, 0) = out_beta[j] - tcrit * se;
         out_bint(j, 1) = out_beta[j] + tcrit * se;
     }
@@ -443,7 +443,7 @@ Result<RegressStats> regress(MatRef<f64> x, ArrayRef<f64> y, f64 alpha, MutArray
     const RegressStats out_stats{r2, f_stat, p_f, sigma2};
 
     const f64 nu = df_err;
-    const f64 rmse = (!is_nan(sigma2) && sigma2 > 0.0) ? sqrt(sigma2) : 0.0;
+    const f64 rmse = (!is_nan(sigma2) && sigma2 > 0.0) ? keel::sqrt(sigma2) : 0.0;
     const f64 tcrit_r = (nu > 1.0) ? t_inv(1.0 - alpha / 2.0, nu - 1.0) : tcrit;
     constexpr f64 kEpsThresh = 1.4901161193847656e-08;
     for (usize i = 0; i < n; ++i) {
@@ -459,10 +459,10 @@ Result<RegressStats> regress(MatRef<f64> x, ArrayRef<f64> y, f64 alpha, MutArray
             if (nu > 1.0) {
                 const f64 denom = (nu - 1.0) * one_minus_h;
                 const f64 sigma_i =
-                    sqrt(max(0.0, (nu * sigma2 / (nu - 1.0)) - (out_r[i] * out_r[i]) / denom));
-                ser = sqrt(one_minus_h) * sigma_i;
+                    keel::sqrt(max(0.0, (nu * sigma2 / (nu - 1.0)) - (out_r[i] * out_r[i]) / denom));
+                ser = keel::sqrt(one_minus_h) * sigma_i;
             } else {
-                ser = sqrt(one_minus_h) * rmse;
+                ser = keel::sqrt(one_minus_h) * rmse;
             }
         }
         out_rint(i, 0) = out_r[i] - tcrit_r * ser;
@@ -523,7 +523,7 @@ Error ridge(MatRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> k_vals, bool scaled, M
             xs[i + j * n] = d;
             sq += d * d;
         }
-        const f64 s = (n > 1) ? sqrt(sq / as<f64>(n - 1)) : 1.0;
+        const f64 s = (n > 1) ? keel::sqrt(sq / as<f64>(n - 1)) : 1.0;
         x_std[j] = s;
         if (s > 0.0) {
             for (usize i = 0; i < n; ++i) xs[i + j * n] /= s;
@@ -606,11 +606,11 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
                 break;
             case GlmLink::Logit: {
                 const f64 m = clamp(mu[i], 1e-12, 1.0 - 1e-12);
-                eta[i] = log(m / (1.0 - m));
+                eta[i] = keel::log(m / (1.0 - m));
                 break;
             }
             case GlmLink::Log:
-                eta[i] = log(max(mu[i], 1e-12));
+                eta[i] = keel::log(max(mu[i], 1e-12));
                 break;
             case GlmLink::Reciprocal:
                 eta[i] = 1.0 / max(mu[i], 1e-12);
@@ -668,8 +668,8 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
         f64 max_step = 0.0;
         f64 max_beta = 0.0;
         for (usize j = 0; j < p; ++j) {
-            max_step = max(max_step, abs(beta[j] - beta_prev[j]));
-            max_beta = max(max_beta, abs(beta[j]));
+            max_step = max(max_step, keel::abs(beta[j] - beta_prev[j]));
+            max_beta = max(max_beta, keel::abs(beta[j]));
         }
         if (it > 0 && max_step < kTol * max(max_beta, 1.0)) break;
     }
@@ -690,11 +690,11 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
     }
 
     const f64 dfe = as<f64>(n - p);
-    const f64 sfit = sqrt(max(0.0, dev) / dfe);
+    const f64 sfit = keel::sqrt(max(0.0, dev) / dfe);
     const bool estdisp = (distr == GlmDist::Normal || distr == GlmDist::Gamma ||
                           distr == GlmDist::InverseGaussian);
     const f64 s_disp =
-        !estdisp ? 1.0 : ((distr == GlmDist::Normal) ? sfit : sqrt(pearson_chi2 / dfe));
+        !estdisp ? 1.0 : ((distr == GlmDist::Normal) ? sfit : keel::sqrt(pearson_chi2 / dfe));
 
     Array<f64> J(p * p, 0.0, sa);
     for (usize i = 0; i < p; ++i) {
@@ -729,7 +729,7 @@ Result<GlmFitOut> glmfit(MatRef<f64> x, ArrayRef<f64> y, GlmDist distr, GlmLink 
     out.se.resize(p);
     out.t_stat.resize(p);
     for (usize j = 0; j < p; ++j) {
-        const f64 sej = sqrt(max(0.0, out.covb[j + j * p]));
+        const f64 sej = keel::sqrt(max(0.0, out.covb[j + j * p]));
         out.se[j] = sej;
         out.t_stat[j] = (sej > 0.0) ? (beta[j] / sej) : 0.0;
     }

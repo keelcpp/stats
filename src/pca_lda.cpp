@@ -23,7 +23,7 @@ bool cholesky_col(const f64* M, f64* L, usize d) noexcept {
         f64 s = M[j + j * d];
         for (usize k = 0; k < j; ++k) s -= L[j + k * d] * L[j + k * d];
         if (!(s > 0.0) || !is_finite(s)) return false;
-        const f64 ljj = sqrt(s);
+        const f64 ljj = keel::sqrt(s);
         L[j + j * d] = ljj;
         for (usize i = j + 1; i < d; ++i) {
             f64 t = M[i + j * d];
@@ -45,7 +45,7 @@ void fwd_solve_col(const f64* L, f64* z, const f64* b, usize d) noexcept {
 f64 frob_norm(ArrayRef<f64> m) noexcept {
     f64 s = 0.0;
     for (usize i = 0; i < m.size(); ++i) s += m[i] * m[i];
-    return sqrt(s);
+    return keel::sqrt(s);
 }
 
 Error proj_psd(ArrayRef<f64> M, usize n, MutArrayRef<f64> X, Allocator* alloc) {
@@ -64,7 +64,7 @@ Error proj_psd(ArrayRef<f64> M, usize n, MutArrayRef<f64> X, Allocator* alloc) {
 
     Array<f64> vs(n * n, 0.0, sa);
     for (usize j = 0; j < n; ++j) {
-        const f64 sd = sqrt(max(D[j], 0.0));
+        const f64 sd = keel::sqrt(max(D[j], 0.0));
         for (usize i = 0; i < n; ++i) vs[i + j * n] = V[i + j * n] * sd;
     }
     for (usize i = 0; i < n; ++i) {
@@ -121,7 +121,7 @@ Error pcacov(MatRef<f64> c, MutMatRef<f64> out_coeff, MutArrayRef<f64> out_laten
         f64 sign = 1.0;
         for (usize r = 0; r < d; ++r) {
             const f64 v = V[r + src * d];
-            const f64 av = abs(v);
+            const f64 av = keel::abs(v);
             if (av > max_abs) {
                 max_abs = av;
                 sign = (v < 0.0) ? -1.0 : 1.0;
@@ -367,12 +367,12 @@ Result<LdaResult> lda_classify(MatRef<f64> training, ArrayRef<f64> group_labels,
         f64* L = l_blocks.data() + k * d * d;
         if (!cholesky_col(sig_block(k), L, d)) return Error{ErrorCode::Singular};
         f64 s = 0.0;
-        for (usize i = 0; i < d; ++i) s += log(L[i + i * d]);
+        for (usize i = 0; i < d; ++i) s += keel::log(L[i + i * d]);
         sum_log_diag[k] = s;
     }
 
     Array<f64> log_prior(K, 0.0, sa);
-    for (usize k = 0; k < K; ++k) log_prior[k] = log(as<f64>(n_k[k]) / as<f64>(n_tr));
+    for (usize k = 0; k < K; ++k) log_prior[k] = keel::log(as<f64>(n_k[k]) / as<f64>(n_tr));
 
     LdaResult out(alloc);
     out.num_classes = K;
@@ -403,9 +403,9 @@ Result<LdaResult> lda_classify(MatRef<f64> training, ArrayRef<f64> group_labels,
         }
         out.pred[r] = uniq[k_best];
         f64 sum_exp = 0.0;
-        for (usize k = 0; k < K; ++k) sum_exp += exp(lp[k] - max_lp);
-        const f64 log_sum = max_lp + log(sum_exp);
-        for (usize k = 0; k < K; ++k) out.posterior[r + k * n_samp] = exp(lp[k] - log_sum);
+        for (usize k = 0; k < K; ++k) sum_exp += keel::exp(lp[k] - max_lp);
+        const f64 log_sum = max_lp + keel::log(sum_exp);
+        for (usize k = 0; k < K; ++k) out.posterior[r + k * n_samp] = keel::exp(lp[k] - log_sum);
         out.logp[r] = log_sum;
     }
 
@@ -518,7 +518,7 @@ Error nearcorr(MatRef<f64> a, MatRef<f64> w_scale, f64 tol, i64 max_iter, MutMat
             if (i == j) {
                 out(i, j) = 1.0;
             } else {
-                const f64 denom = sqrt(dd[i] * dd[j]);
+                const f64 denom = keel::sqrt(dd[i] * dd[j]);
                 out(i, j) =
                     (denom > 0.0) ? clamp(0.5 * (x_old[i + j * n] + x_old[j + i * n]) / denom,
                                           -1.0, 1.0)

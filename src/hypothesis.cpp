@@ -125,11 +125,11 @@ f64 marsaglia_k(i32 n, f64 d, Allocator* alloc) {
         }
     }
     for (i32 i = 0; i < m; ++i) {
-        h_mat[as<usize>(i) * mu + 0] -= pow(h, as<f64>(i + 1));
-        h_mat[as<usize>(m - 1) * mu + as<usize>(i)] -= pow(h, as<f64>(m - i));
+        h_mat[as<usize>(i) * mu + 0] -= keel::pow(h, as<f64>(i + 1));
+        h_mat[as<usize>(m - 1) * mu + as<usize>(i)] -= keel::pow(h, as<f64>(m - i));
     }
     if (2.0 * h - 1.0 > 0.0) {
-        h_mat[as<usize>(m - 1) * mu + 0] += pow(2.0 * h - 1.0, as<f64>(m));
+        h_mat[as<usize>(m - 1) * mu + 0] += keel::pow(2.0 * h - 1.0, as<f64>(m));
     }
     for (i32 i = 0; i < m; ++i) {
         for (i32 j = 0; j < m; ++j) {
@@ -150,7 +150,7 @@ f64 marsaglia_k(i32 n, f64 d, Allocator* alloc) {
             eq -= 140;
         }
     }
-    return s * pow(10.0, as<f64>(eq));
+    return s * keel::pow(10.0, as<f64>(eq));
 }
 
 f64 birnbaum_tingey(i32 n, f64 d) noexcept {
@@ -161,7 +161,7 @@ f64 birnbaum_tingey(i32 n, f64 d) noexcept {
         return 0.0;
     }
     const f64 dn = as<f64>(n);
-    const i32 jmax = as<i32>(floor(dn * (1.0 - d)));
+    const i32 jmax = as<i32>(keel::floor(dn * (1.0 - d)));
     f64 sum = 0.0;
     for (i32 j = 0; j <= jmax; ++j) {
         const f64 dj = as<f64>(j);
@@ -172,11 +172,11 @@ f64 birnbaum_tingey(i32 n, f64 d) noexcept {
         }
         const f64 log_c =
             stem::specfun::gammaln(dn + 1.0) - stem::specfun::gammaln(dj + 1.0) - stem::specfun::gammaln(dn - dj + 1.0);
-        f64 logterm = log_c + (dj - 1.0) * log(b);
+        f64 logterm = log_c + (dj - 1.0) * keel::log(b);
         if (n - j > 0) {
-            logterm += (dn - dj) * log(a);
+            logterm += (dn - dj) * keel::log(a);
         }
-        sum += exp(logterm);
+        sum += keel::exp(logterm);
     }
     return clamp(d * sum, 0.0, 1.0);
 }
@@ -184,16 +184,16 @@ f64 birnbaum_tingey(i32 n, f64 d) noexcept {
 f64 ks_one_sample_two_sided_p(i32 n, f64 d, Allocator* alloc) {
     const f64 s = as<f64>(n) * d * d;
     if (s > 7.24 || (s > 3.76 && n > 99)) {
-        return min(1.0, 2.0 * exp(-(2.000071 + 0.331 / sqrt(as<f64>(n)) + 1.409 / as<f64>(n)) * s));
+        return min(1.0, 2.0 * keel::exp(-(2.000071 + 0.331 / keel::sqrt(as<f64>(n)) + 1.409 / as<f64>(n)) * s));
     }
     if (as<f64>(n) * d > 60.0) {
         // Large-n asymptotic Kolmogorov series when Marsaglia matrix dimension exceeds 120.
         const f64 dn = as<f64>(n);
-        const f64 lam = (sqrt(dn) + 0.12 + 0.11 / sqrt(dn)) * d;
+        const f64 lam = (keel::sqrt(dn) + 0.12 + 0.11 / keel::sqrt(dn)) * d;
         f64 total = 0.0;
         for (i32 k = 1; k <= 101; ++k) {
             const f64 dk = as<f64>(k);
-            const f64 term = exp(-2.0 * lam * lam * dk * dk);
+            const f64 term = keel::exp(-2.0 * lam * lam * dk * dk);
             total += ((k & 1) != 0) ? term : -term;
             if (term < 1e-20 && k > 4) {
                 break;
@@ -205,14 +205,14 @@ f64 ks_one_sample_two_sided_p(i32 n, f64 d, Allocator* alloc) {
 }
 
 f64 ks_two_sample_p(f64 neff, f64 d, bool two_sided) noexcept {
-    const f64 lambda = (sqrt(neff) + 0.12 + 0.11 / sqrt(neff)) * d;
+    const f64 lambda = (keel::sqrt(neff) + 0.12 + 0.11 / keel::sqrt(neff)) * d;
     if (!two_sided) {
-        return clamp(exp(-2.0 * lambda * lambda), 0.0, 1.0);
+        return clamp(keel::exp(-2.0 * lambda * lambda), 0.0, 1.0);
     }
     f64 total = 0.0;
     for (i32 k = 1; k <= 101; ++k) {
         const f64 dk = as<f64>(k);
-        const f64 term = exp(-2.0 * lambda * lambda * dk * dk);
+        const f64 term = keel::exp(-2.0 * lambda * lambda * dk * dk);
         total += ((k & 1) != 0) ? term : -term;
         if (term < 1e-20 && k > 4) {
             break;
@@ -281,7 +281,7 @@ f64 jb_stat(const f64* x, usize n) noexcept {
     m2 /= dn;
     m3 /= dn;
     m4 /= dn;
-    const f64 s = (m2 > 0.0) ? (m3 / pow(m2, 1.5)) : 0.0;
+    const f64 s = (m2 > 0.0) ? (m3 / keel::pow(m2, 1.5)) : 0.0;
     const f64 k = (m2 > 0.0) ? (m4 / (m2 * m2)) : 0.0;
     return dn / 6.0 * (s * s + 0.25 * (k - 3.0) * (k - 3.0));
 }
@@ -303,9 +303,9 @@ f64 exact_runs_pmf(i32 r, i32 n1, i32 n0) noexcept {
         if (k < 1 || k > n1 || k > n0) {
             return 0.0;
         }
-        const f64 lp = log(2.0) + log_binom(as<f64>(n1 - 1), as<f64>(k - 1)) +
+        const f64 lp = keel::log(2.0) + log_binom(as<f64>(n1 - 1), as<f64>(k - 1)) +
                        log_binom(as<f64>(n0 - 1), as<f64>(k - 1)) - log_c;
-        return exp(lp);
+        return keel::exp(lp);
     }
     const i32 k = (r - 1) / 2;
     const f64 neg_inf = -Limits<f64>::infinity();
@@ -322,8 +322,8 @@ f64 exact_runs_pmf(i32 r, i32 n1, i32 n0) noexcept {
     }
     const f64 lmax = max(t1, t2);
     const f64 lsum =
-        lmax + log((is_inf(t1) ? 0.0 : exp(t1 - lmax)) + (is_inf(t2) ? 0.0 : exp(t2 - lmax)));
-    return exp(lsum - log_c);
+        lmax + keel::log((is_inf(t1) ? 0.0 : keel::exp(t1 - lmax)) + (is_inf(t2) ? 0.0 : keel::exp(t2 - lmax)));
+    return keel::exp(lsum - log_c);
 }
 
 f64 median_inplace(f64* a, usize n) noexcept {
@@ -363,8 +363,8 @@ Result<TTestResult> ttest_1sample(ArrayRef<f64> x, f64 m, f64 alpha, TestTail ta
     if (n < 2) {
         return Error{ErrorCode::InvalidArgument};
     }
-    const f64 sd = sqrt(var_hat);
-    const f64 se = sd / sqrt(as<f64>(n));
+    const f64 sd = keel::sqrt(var_hat);
+    const f64 se = sd / keel::sqrt(as<f64>(n));
     const f64 t = (mu_hat - m) / se;
     const f64 df = as<f64>(n - 1);
     const f64 p = tail_from_cdf(t_cdf(t, df), tail);
@@ -415,13 +415,13 @@ Result<TTest2Result> ttest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, 
     f64 sd_pooled = 0.0;
     if (equal_var) {
         const f64 sp2 = ((dnx - 1.0) * vx + (dny - 1.0) * vy) / (dnx + dny - 2.0);
-        se = sqrt(sp2 * (1.0 / dnx + 1.0 / dny));
+        se = keel::sqrt(sp2 * (1.0 / dnx + 1.0 / dny));
         df = dnx + dny - 2.0;
-        sd_pooled = sqrt(sp2);
+        sd_pooled = keel::sqrt(sp2);
     } else {
         const f64 tx = vx / dnx;
         const f64 ty = vy / dny;
-        se = sqrt(tx + ty);
+        se = keel::sqrt(tx + ty);
         const f64 num = (tx + ty) * (tx + ty);
         const f64 den = tx * tx / (dnx - 1.0) + ty * ty / (dny - 1.0);
         df = (den > 0.0) ? (num / den) : (dnx + dny - 2.0);
@@ -453,7 +453,7 @@ Result<TTest2Result> ttest_2sample(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, 
             break;
         }
     }
-    return TTest2Result{h, p, clo, chi, t, df, sqrt(vx), sqrt(vy), sd_pooled};
+    return TTest2Result{h, p, clo, chi, t, df, keel::sqrt(vx), keel::sqrt(vy), sd_pooled};
 }
 
 Result<ZTestResult> ztest_1sample(ArrayRef<f64> x, f64 m, f64 sigma, f64 alpha,
@@ -470,7 +470,7 @@ Result<ZTestResult> ztest_1sample(ArrayRef<f64> x, f64 m, f64 sigma, f64 alpha,
     if (n == 0) {
         return Error{ErrorCode::InvalidArgument};
     }
-    const f64 se = sigma / sqrt(as<f64>(n));
+    const f64 se = sigma / keel::sqrt(as<f64>(n));
     const f64 z = (mu_hat - m) / se;
     const f64 p = tail_from_cdf(norm_cdf(z, 0.0, 1.0), tail);
     const i32 h = (p < alpha) ? 1 : 0;
@@ -782,14 +782,14 @@ Result<JbTestResult> jbtest(ArrayRef<f64> x, f64 alpha, f64 mctol, Allocator* al
             }
             total += this_batch;
             const f64 p_hat = as<f64>(exceeds) / as<f64>(total);
-            const f64 se = sqrt(max(p_hat * (1.0 - p_hat), 1.0 / as<f64>(total)) / as<f64>(total));
+            const f64 se = keel::sqrt(max(p_hat * (1.0 - p_hat), 1.0 / as<f64>(total)) / as<f64>(total));
             if (se < mctol_eff && total >= 3 * kBatch) {
                 break;
             }
         }
         sort(jb_h0.as_mut_ref());
         const f64 rank = (1.0 - alpha) * as<f64>(jb_h0.size() - 1);
-        const usize lo = as<usize>(floor(rank));
+        const usize lo = as<usize>(keel::floor(rank));
         const usize hi = min(lo + 1, jb_h0.size() - 1);
         const f64 frac = rank - as<f64>(lo);
         cv = jb_h0[lo] * (1.0 - frac) + jb_h0[hi] * frac;
@@ -843,7 +843,7 @@ Result<SignTestResult> signtest(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 al
 Result<FisherTestResult> fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestTail tail,
                                     Allocator* alloc) {
     if (!is_finite(a) || !is_finite(b) || !is_finite(c) || !is_finite(d) || a < 0.0 || b < 0.0 ||
-        c < 0.0 || d < 0.0 || floor(a) != a || floor(b) != b || floor(c) != c || floor(d) != d) {
+        c < 0.0 || d < 0.0 || keel::floor(a) != a || keel::floor(b) != b || keel::floor(c) != c || keel::floor(d) != d) {
         return Error{ErrorCode::InvalidArgument};
     }
     if (!(alpha > 0.0 && alpha < 1.0)) {
@@ -869,7 +869,7 @@ Result<FisherTestResult> fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestT
     for (i64 k = kmin; k <= kmax; ++k) {
         const f64 dk = as<f64>(k);
         const f64 lp = log_binom(row1, dk) + log_binom(ntot - row1, col1 - dk) - log_c_den;
-        pmf[as<usize>(k - kmin)] = exp(lp);
+        pmf[as<usize>(k - kmin)] = keel::exp(lp);
     }
     const f64 p_obs = pmf[as<usize>(kobs - kmin)];
 
@@ -907,25 +907,25 @@ Result<FisherTestResult> fishertest(f64 a, f64 b, f64 c, f64 d, f64 alpha, TestT
     f64 ci_lo = 0.0;
     f64 ci_hi = inf_v;
     if (a > 0.0 && b > 0.0 && c > 0.0 && d > 0.0) {
-        const f64 log_or = log(odds);
-        const f64 se = sqrt(1.0 / a + 1.0 / b + 1.0 / c + 1.0 / d);
+        const f64 log_or = keel::log(odds);
+        const f64 se = keel::sqrt(1.0 / a + 1.0 / b + 1.0 / c + 1.0 / d);
         switch (tail) {
             case TestTail::Both: {
                 const f64 zcrit = norm_inv(1.0 - 0.5 * alpha, 0.0, 1.0);
-                ci_lo = exp(log_or - zcrit * se);
-                ci_hi = exp(log_or + zcrit * se);
+                ci_lo = keel::exp(log_or - zcrit * se);
+                ci_hi = keel::exp(log_or + zcrit * se);
                 break;
             }
             case TestTail::Right: {
                 const f64 zc = norm_inv(1.0 - alpha, 0.0, 1.0);
-                ci_lo = exp(log_or - zc * se);
+                ci_lo = keel::exp(log_or - zc * se);
                 ci_hi = inf_v;
                 break;
             }
             case TestTail::Left: {
                 const f64 zc = norm_inv(1.0 - alpha, 0.0, 1.0);
                 ci_lo = 0.0;
-                ci_hi = exp(log_or + zc * se);
+                ci_hi = keel::exp(log_or + zc * se);
                 break;
             }
         }
@@ -1070,9 +1070,9 @@ Result<VarTestNResult> vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMe
         if (any_zero_var) {
             return VarTestNResult{0.0, Limits<f64>::infinity(), df, qnan};
         }
-        f64 q = as<f64>(total_n - k) * log(sp2);
+        f64 q = as<f64>(total_n - k) * keel::log(sp2);
         for (usize i = 0; i < k; ++i) {
-            q -= as<f64>(ns[i] - 1) * log(vars[i]);
+            q -= as<f64>(ns[i] - 1) * keel::log(vars[i]);
         }
         f64 inv_sum = 0.0;
         for (usize i = 0; i < k; ++i) {
@@ -1097,8 +1097,8 @@ Result<VarTestNResult> vartestn(ArrayRef<f64> x, ArrayRef<f64> group, VarTestNMe
                     z_vals[j] = d * d;
                     break;
                 }
-                case VarTestNMethod::LeveneAbsolute: z_vals[j] = abs(v - means[g]); break;
-                case VarTestNMethod::BrownForsythe: z_vals[j] = abs(v - meds[g]); break;
+                case VarTestNMethod::LeveneAbsolute: z_vals[j] = keel::abs(v - means[g]); break;
+                case VarTestNMethod::BrownForsythe: z_vals[j] = keel::abs(v - meds[g]); break;
                 case VarTestNMethod::OBrien: {
                     const f64 ng = as<f64>(ns[g]);
                     const f64 dev = (v - means[g]) * (v - means[g]);
@@ -1215,7 +1215,7 @@ Result<RunsTestResult> runstest(ArrayRef<f64> x, f64 threshold, f64 alpha, TestT
         const f64 nd = dn1 + dn0;
         const f64 mu = 2.0 * dn1 * dn0 / nd + 1.0;
         const f64 vr = 2.0 * dn1 * dn0 * (2.0 * dn1 * dn0 - nd) / (nd * nd * (nd - 1.0));
-        const f64 sd = sqrt(max(vr, 0.0));
+        const f64 sd = keel::sqrt(max(vr, 0.0));
         f64 cc = 0.0;
         if (as<f64>(runs) > mu) {
             cc = 0.5;
@@ -1302,7 +1302,7 @@ Result<RankTestResult> ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, Test
         Array<i64> rk2(neff, i64{0}, scratch.allocator());
         i64 total2 = 0;
         for (usize k = 0; k < neff; ++k) {
-            rk2[k] = as<i64>(round(ranks[k] * 2.0));
+            rk2[k] = as<i64>(keel::round(ranks[k] * 2.0));
             total2 += rk2[k];
         }
         const usize s_cap = as<usize>(total2 + 1);
@@ -1317,7 +1317,7 @@ Result<RankTestResult> ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, Test
                 }
             }
         }
-        const i64 wx2 = as<i64>(round(wx * 2.0));
+        const i64 wx2 = as<i64>(keel::round(wx * 2.0));
         f64 total = 0.0;
         for (usize s = 0; s < s_cap; ++s) {
             total += dp[nx_eff * s_cap + s];
@@ -1351,7 +1351,7 @@ Result<RankTestResult> ranksum(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha, Test
             }
             vr -= dnx * dny / (12.0 * nd * (nd - 1.0)) * tie_sum;
         }
-        const f64 sd = sqrt(max(vr, 0.0));
+        const f64 sd = keel::sqrt(max(vr, 0.0));
         f64 cc = 0.0;
         if (wx > mu) {
             cc = 0.5;
@@ -1389,7 +1389,7 @@ Result<RankTestResult> signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 al
         if (d == 0.0) {
             continue;
         }
-        ds.push_back(DSign{abs(d), (d > 0.0) ? 1 : -1});
+        ds.push_back(DSign{keel::abs(d), (d > 0.0) ? 1 : -1});
     }
 
     const f64 qnan = Limits<f64>::quiet_nan();
@@ -1437,7 +1437,7 @@ Result<RankTestResult> signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 al
         Array<i64> rk2(n, i64{0}, scratch.allocator());
         i64 total2 = 0;
         for (usize k = 0; k < n; ++k) {
-            rk2[k] = as<i64>(round(ranks[k] * 2.0));
+            rk2[k] = as<i64>(keel::round(ranks[k] * 2.0));
             total2 += rk2[k];
         }
         Array<f64> poly(as<usize>(total2 + 1), 0.0, scratch.allocator());
@@ -1450,8 +1450,8 @@ Result<RankTestResult> signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 al
             }
             cur += r;
         }
-        const i64 w2 = as<i64>(round(w_plus * 2.0));
-        const f64 total = pow(2.0, as<f64>(n));
+        const i64 w2 = as<i64>(keel::round(w_plus * 2.0));
+        const f64 total = keel::pow(2.0, as<f64>(n));
         f64 cdf_le = 0.0;
         for (i64 s = 0; s <= w2; ++s) {
             cdf_le += poly[as<usize>(s)];
@@ -1475,7 +1475,7 @@ Result<RankTestResult> signrank(ArrayRef<f64> x, ArrayRef<f64> y, f64 m0, f64 al
             const f64 td = as<f64>(tie_sizes[i]);
             vr -= (td * td * td - td) / 48.0;
         }
-        const f64 sd = sqrt(max(vr, 0.0));
+        const f64 sd = keel::sqrt(max(vr, 0.0));
         zval = (sd > 0.0) ? ((w_plus - mu) / sd) : 0.0;
         p = tail_from_cdf(norm_cdf(zval, 0.0, 1.0), tail);
     }
@@ -1578,7 +1578,7 @@ Result<RankTestResult> ansaribradley(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha
     }
     const f64 ew = as<f64>(m) * mean_r;
     const f64 vw = as<f64>(m) * as<f64>(n) / (nd - 1.0) * (ss / nd);
-    const f64 sd = sqrt(max(vw, 0.0));
+    const f64 sd = keel::sqrt(max(vw, 0.0));
     const f64 w_star = (sd > 0.0) ? ((w_stat - ew) / sd) : 0.0;
 
     f64 p_val = 1.0;
@@ -1586,7 +1586,7 @@ Result<RankTestResult> ansaribradley(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha
         Array<i64> rk2(total_n, i64{0}, scratch.allocator());
         i64 total2 = 0;
         for (usize k = 0; k < total_n; ++k) {
-            rk2[k] = as<i64>(round(rsorted[k] * as<f64>(scale)));
+            rk2[k] = as<i64>(keel::round(rsorted[k] * as<f64>(scale)));
             total2 += rk2[k];
         }
         const usize s_cap = as<usize>(total2 + 1);
@@ -1601,7 +1601,7 @@ Result<RankTestResult> ansaribradley(ArrayRef<f64> x, ArrayRef<f64> y, f64 alpha
                 }
             }
         }
-        const i64 w_scaled = as<i64>(round(w_stat * as<f64>(scale)));
+        const i64 w_scaled = as<i64>(keel::round(w_stat * as<f64>(scale)));
         f64 total = 0.0;
         for (usize s = 0; s < s_cap; ++s) {
             total += dp[m * s_cap + s];
@@ -1655,7 +1655,7 @@ Result<LillieTestResult> lillietest(ArrayRef<f64> x, f64 alpha, Allocator* alloc
     f64 mean_v = 0.0;
     f64 var_v = 0.0;
     (void)sample_mean_var(xs.as_ref(), mean_v, var_v);
-    const f64 sd = sqrt(var_v);
+    const f64 sd = keel::sqrt(var_v);
     if (!(sd > 0.0) || !is_finite(sd)) {
         return Error{ErrorCode::Singular};
     }
@@ -1667,10 +1667,10 @@ Result<LillieTestResult> lillietest(ArrayRef<f64> x, f64 alpha, Allocator* alloc
         const f64 f_val = 0.5 * (1.0 + stem::specfun::erf(z * kInvSqrt2));
         const f64 f_lo = as<f64>(i) / dn;
         const f64 f_hi = as<f64>(i + 1) / dn;
-        d_stat = max(d_stat, max(abs(f_val - f_lo), abs(f_val - f_hi)));
+        d_stat = max(d_stat, max(keel::abs(f_val - f_lo), keel::abs(f_val - f_hi)));
     }
 
-    const f64 sqn = sqrt(dn);
+    const f64 sqn = keel::sqrt(dn);
     const f64 scale = sqn - 0.01 + 0.85 / sqn;
     const f64 d_star = d_stat * scale;
 
@@ -1689,8 +1689,8 @@ Result<LillieTestResult> lillietest(ArrayRef<f64> x, f64 alpha, Allocator* alloc
         for (usize k = 1; k < 8; ++k) {
             if (ds <= kTbl[k].ds) {
                 const f64 frac = (ds - kTbl[k - 1].ds) / (kTbl[k].ds - kTbl[k - 1].ds);
-                const f64 lp = log(kTbl[k - 1].p) + frac * (log(kTbl[k].p) - log(kTbl[k - 1].p));
-                return exp(lp);
+                const f64 lp = keel::log(kTbl[k - 1].p) + frac * (keel::log(kTbl[k].p) - keel::log(kTbl[k - 1].p));
+                return keel::exp(lp);
             }
         }
         return 1e-10;

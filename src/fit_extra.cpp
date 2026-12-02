@@ -27,7 +27,7 @@ inline f64 inv_mills(f64 a) noexcept {
         const f64 ex = stem::specfun::erfcx(a * kInvSqrt2);
         return (ex > 0.0) ? (kSqrt2OverPi / ex) : (a + 1.0 / a);
     }
-    const f64 pdf = kInvSqrt2Pi * exp(-0.5 * a * a);
+    const f64 pdf = kInvSqrt2Pi * keel::exp(-0.5 * a * a);
     const f64 surv = 0.5 * stem::specfun::erfc(a * kInvSqrt2);
     return (surv > 0.0) ? (pdf / surv) : 0.0;
 }
@@ -35,10 +35,10 @@ inline f64 inv_mills(f64 a) noexcept {
 // -log(Phi(-z)) = -log(0.5 * erfc(z / sqrt(2))) without underflow in the right tail.
 inline f64 neg_log_norm_surv(f64 z) noexcept {
     if (z <= 0.0) {
-        return -log(0.5 * stem::specfun::erfc(z * kInvSqrt2));
+        return -keel::log(0.5 * stem::specfun::erfc(z * kInvSqrt2));
     }
     const f64 ex = stem::specfun::erfcx(z * kInvSqrt2);
-    return 0.5 * z * z - log(0.5 * ex);
+    return 0.5 * z * z - keel::log(0.5 * ex);
 }
 
 inline f64 z_norm_crit(f64 alpha) noexcept {
@@ -60,7 +60,7 @@ f64 explike_impl(f64 mu, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> freq)
         return nanv;
     }
     const f64 inv_mu = 1.0 / mu;
-    const f64 log_mu = log(mu);
+    const f64 log_mu = keel::log(mu);
 
     f64 nl = 0.0;
     bool any = false;
@@ -157,17 +157,17 @@ Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> fre
             sq += fi * d * d;
         }
         const f64 dof = sumf - 1.0;
-        const f64 sd = sqrt(sq / dof);
+        const f64 sd = keel::sqrt(sq / dof);
         const f64 t = t_inv(1.0 - 0.5 * alpha, dof);
-        const f64 sem = sd / sqrt(sumf);
+        const f64 sem = sd / keel::sqrt(sumf);
         const f64 chi_u = chi2_inv(1.0 - 0.5 * alpha, dof);
         const f64 chi_l = chi2_inv(0.5 * alpha, dof);
         out.p1 = mu;
         out.p2 = sd;
         out.ci1_lo = mu - t * sem;
         out.ci1_hi = mu + t * sem;
-        out.ci2_lo = sqrt(dof * sd * sd / chi_u);
-        out.ci2_hi = sqrt(dof * sd * sd / chi_l);
+        out.ci2_lo = keel::sqrt(dof * sd * sd / chi_u);
+        out.ci2_hi = keel::sqrt(dof * sd * sd / chi_l);
         return out;
     }
 
@@ -190,7 +190,7 @@ Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> fre
             sq_un += fi * d * d;
         }
     }
-    f64 sd = sqrt(max(sq_un / max(w_un - 1.0, 1.0), 1e-12));
+    f64 sd = keel::sqrt(max(sq_un / max(w_un - 1.0, 1.0), 1e-12));
 
     for (i32 it = 0; it < 200; ++it) {
         f64 sumfy = 0.0;
@@ -213,8 +213,8 @@ Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> fre
         }
         const f64 mu_new = sumfy / sumf;
         const f64 var_new = max(sumfy2 / sumf - mu_new * mu_new, 1e-300);
-        const f64 sd_new = sqrt(var_new);
-        const f64 delta = abs(mu_new - mu) + abs(sd_new - sd);
+        const f64 sd_new = keel::sqrt(var_new);
+        const f64 delta = keel::abs(mu_new - mu) + keel::abs(sd_new - sd);
         mu = mu_new;
         sd = sd_new;
         if (delta < 1e-10) {
@@ -249,8 +249,8 @@ Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> fre
     f64 se_mu = nanv;
     f64 se_sigma = nanv;
     if (det > 0.0) {
-        se_mu = sqrt(iss / det);
-        se_sigma = sqrt(imm / det);
+        se_mu = keel::sqrt(iss / det);
+        se_sigma = keel::sqrt(imm / det);
     }
     const f64 z = z_norm_crit(alpha);
     const f64 se_logs = (sd > 0.0) ? (se_sigma / sd) : nanv;
@@ -259,8 +259,8 @@ Result<Fit2Result> normfit(ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> fre
     out.p2 = sd;
     out.ci1_lo = mu - z * se_mu;
     out.ci1_hi = mu + z * se_mu;
-    out.ci2_lo = sd * exp(-z * se_logs);
-    out.ci2_hi = sd * exp(z * se_logs);
+    out.ci2_lo = sd * keel::exp(-z * se_logs);
+    out.ci2_hi = sd * keel::exp(z * se_logs);
     return out;
 }
 
@@ -342,13 +342,13 @@ Result<Fit2Result> unifit(ArrayRef<f64> x, f64 alpha) noexcept {
             mx = x[i];
         }
     }
-    const f64 delta = (mx - mn) * (pow(alpha, -1.0 / as<f64>(n)) - 1.0);
+    const f64 delta = (mx - mn) * (keel::pow(alpha, -1.0 / as<f64>(n)) - 1.0);
     return Fit2Result{mn, mx, mn - delta, mn, mx, mx + delta};
 }
 
 Result<Fit1Result> binofit_scalar(f64 k, f64 n, f64 alpha) noexcept {
-    if (!(n > 0.0) || !is_finite(n) || floor(n) != n || !(k >= 0.0 && k <= n) ||
-        !is_finite(k) || floor(k) != k || !(alpha > 0.0 && alpha < 1.0)) {
+    if (!(n > 0.0) || !is_finite(n) || keel::floor(n) != n || !(k >= 0.0 && k <= n) ||
+        !is_finite(k) || keel::floor(k) != k || !(alpha > 0.0 && alpha < 1.0)) {
         return Error{ErrorCode::InvalidArgument};
     }
     const f64 p1 = k / n;
@@ -370,10 +370,10 @@ Result<Fit1Result> raylfit(ArrayRef<f64> x, f64 alpha) noexcept {
         s2 += x[i] * x[i];
     }
     const f64 two_n = 2.0 * as<f64>(n);
-    const f64 sigma = sqrt(s2 / two_n);
+    const f64 sigma = keel::sqrt(s2 / two_n);
     const f64 chi_u = chi2_inv(1.0 - 0.5 * alpha, two_n);
     const f64 chi_l = chi2_inv(0.5 * alpha, two_n);
-    return Fit1Result{sigma, sigma * sqrt(two_n / chi_u), sigma * sqrt(two_n / chi_l)};
+    return Fit1Result{sigma, sigma * keel::sqrt(two_n / chi_u), sigma * keel::sqrt(two_n / chi_l)};
 }
 
 // ============================================================================
@@ -395,7 +395,7 @@ f64 normlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64
     }
     const f64 inv_s = 1.0 / sigma;
     const f64 inv_2s2 = 0.5 * inv_s * inv_s;
-    const f64 log_s = log(sigma);
+    const f64 log_s = keel::log(sigma);
     const f64 half_log2pi = 0.5 * kLog2Pi;
     f64 nl = 0.0;
     for (usize i = 0; i < n; ++i) {
@@ -436,7 +436,7 @@ Result<ExplikeResult> explike_with_avar(f64 mu, ArrayRef<f64> x, ArrayRef<u8> ce
     const f64 inv_mu = 1.0 / mu;
     const f64 inv_mu2 = inv_mu * inv_mu;
     const f64 inv_mu3 = inv_mu2 * inv_mu;
-    const f64 log_mu = log(mu);
+    const f64 log_mu = keel::log(mu);
 
     f64 nl = 0.0;
     f64 info = 0.0;
@@ -489,7 +489,7 @@ f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64
 
     const f64 inv_s = 1.0 / sigma;
     const f64 inv_2s2 = 0.5 * inv_s * inv_s;
-    const f64 log_s = log(sigma);
+    const f64 log_s = keel::log(sigma);
     const f64 half_l2pi = 0.5 * kLog2Pi;
 
     f64 nl = 0.0;
@@ -504,7 +504,7 @@ f64 lognlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64
             return nanv;
         }
         any = true;
-        const f64 lx = log(xi);
+        const f64 lx = keel::log(xi);
         const f64 d = lx - mu;
         const bool is_cens = use_c && (cens[i] != 0u);
         if (!is_cens) {
@@ -533,7 +533,7 @@ Result<LognlikeResult> lognlike_with_avar(f64 mu, f64 sigma, ArrayRef<f64> x, Ar
     const f64 inv_s3 = inv_s2 * inv_s;
     const f64 inv_s4 = inv_s2 * inv_s2;
     const f64 inv_2s2 = 0.5 * inv_s2;
-    const f64 log_s = log(sigma);
+    const f64 log_s = keel::log(sigma);
     const f64 half_l2pi = 0.5 * kLog2Pi;
 
     f64 nl = 0.0;
@@ -554,7 +554,7 @@ Result<LognlikeResult> lognlike_with_avar(f64 mu, f64 sigma, ArrayRef<f64> x, Ar
             return Error{ErrorCode::InvalidArgument};
         }
         any = true;
-        const f64 lx = log(xi);
+        const f64 lx = keel::log(xi);
         const f64 d = lx - mu;
         const f64 z = d * inv_s;
         const bool is_cens = use_c && (cens[i] != 0u);
@@ -609,11 +609,11 @@ f64 gamlike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
         if (x[i] <= 0.0) {
             return pinf();
         }
-        sum_log_x += log(x[i]);
+        sum_log_x += keel::log(x[i]);
         sx += x[i];
     }
     const f64 nd = as<f64>(n);
-    return -(a - 1.0) * sum_log_x + sx / b + nd * a * log(b) + nd * stem::specfun::gammaln(a);
+    return -(a - 1.0) * sum_log_x + sx / b + nd * a * keel::log(b) + nd * stem::specfun::gammaln(a);
 }
 
 f64 betalike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
@@ -630,8 +630,8 @@ f64 betalike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
         if (!(x[i] > 0.0 && x[i] < 1.0)) {
             return qnan();
         }
-        sum_log += log(x[i]);
-        sum_log1m += log1p(-x[i]);
+        sum_log += keel::log(x[i]);
+        sum_log1m += keel::log1p(-x[i]);
     }
     const f64 log_beta = stem::specfun::betaln(a, b);
     return -(a - 1.0) * sum_log - (b - 1.0) * sum_log1m + as<f64>(n) * log_beta;
@@ -651,8 +651,8 @@ f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<u8> cens,
     if ((use_c && cens.size() != n) || (use_f && freq.size() != n)) {
         return qnan();
     }
-    const f64 log_a = log(scale);
-    const f64 log_k = log(shape);
+    const f64 log_a = keel::log(scale);
+    const f64 log_k = keel::log(shape);
     f64 nl = 0.0;
     for (usize i = 0; i < n; ++i) {
         const f64 w = use_f ? freq[i] : 1.0;
@@ -663,12 +663,12 @@ f64 wbllike(f64 scale, f64 shape, ArrayRef<f64> x, ArrayRef<u8> cens,
         if (!(xi > 0.0)) {
             return qnan();
         }
-        const f64 pow_term = pow(xi / scale, shape);
+        const f64 pow_term = keel::pow(xi / scale, shape);
         const bool is_cens = use_c && (cens[i] != 0u);
         if (is_cens) {
             nl += w * pow_term;
         } else {
-            nl += w * (-log_k + shape * log_a - (shape - 1.0) * log(xi) + pow_term);
+            nl += w * (-log_k + shape * log_a - (shape - 1.0) * keel::log(xi) + pow_term);
         }
     }
     return nl;
@@ -688,7 +688,7 @@ f64 evlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> 
         return qnan();
     }
     const f64 inv_s = 1.0 / sigma;
-    const f64 log_s = log(sigma);
+    const f64 log_s = keel::log(sigma);
     f64 nl = 0.0;
     for (usize i = 0; i < n; ++i) {
         const f64 w = use_f ? freq[i] : 1.0;
@@ -700,7 +700,7 @@ f64 evlike(f64 mu, f64 sigma, ArrayRef<f64> x, ArrayRef<u8> cens, ArrayRef<f64> 
             return qnan();
         }
         const f64 z = (xi - mu) * inv_s;
-        const f64 ez = exp(z);
+        const f64 ez = keel::exp(z);
         const bool is_cens = use_c && (cens[i] != 0u);
         if (is_cens) {
             nl += w * ez;
@@ -728,9 +728,9 @@ f64 gevlike(f64 k, f64 sigma, f64 mu, ArrayRef<f64> x) noexcept {
             }
             const f64 z = (x[i] - mu) / sigma;
             sz += z;
-            sexp += exp(-z);
+            sexp += keel::exp(-z);
         }
-        return as<f64>(n) * log(sigma) + sz + sexp;
+        return as<f64>(n) * keel::log(sigma) + sz + sexp;
     }
     f64 slog_t = 0.0;
     f64 st_invk = 0.0;
@@ -743,11 +743,11 @@ f64 gevlike(f64 k, f64 sigma, f64 mu, ArrayRef<f64> x) noexcept {
         if (kz <= -1.0) {
             return qnan();
         }
-        const f64 lt = log1p(kz);
+        const f64 lt = keel::log1p(kz);
         slog_t += lt;
-        st_invk += exp(-lt / k);
+        st_invk += keel::exp(-lt / k);
     }
-    return as<f64>(n) * log(sigma) + (1.0 / k + 1.0) * slog_t + st_invk;
+    return as<f64>(n) * keel::log(sigma) + (1.0 / k + 1.0) * slog_t + st_invk;
 }
 
 f64 gplike(f64 k, f64 sigma, ArrayRef<f64> x) noexcept {
@@ -769,7 +769,7 @@ f64 gplike(f64 k, f64 sigma, ArrayRef<f64> x) noexcept {
             }
             sx += x[i];
         }
-        return as<f64>(n) * log(sigma) + sx / sigma;
+        return as<f64>(n) * keel::log(sigma) + sx / sigma;
     }
     f64 slog_t = 0.0;
     for (usize i = 0; i < n; ++i) {
@@ -780,9 +780,9 @@ f64 gplike(f64 k, f64 sigma, ArrayRef<f64> x) noexcept {
         if (kz <= -1.0) {
             return pinf();
         }
-        slog_t += log1p(kz);
+        slog_t += keel::log1p(kz);
     }
-    return as<f64>(n) * log(sigma) + (1.0 / k + 1.0) * slog_t;
+    return as<f64>(n) * keel::log(sigma) + (1.0 / k + 1.0) * slog_t;
 }
 
 } // namespace stem::stats

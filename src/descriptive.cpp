@@ -64,7 +64,7 @@ f64 var(ArrayRef<f64> x, bool population) noexcept {
 }
 
 f64 stddev(ArrayRef<f64> x, bool population) noexcept {
-    return sqrt(var(x, population));
+    return keel::sqrt(var(x, population));
 }
 
 f64 skewness(ArrayRef<f64> x, bool bias_corrected) noexcept {
@@ -74,7 +74,7 @@ f64 skewness(ArrayRef<f64> x, bool bias_corrected) noexcept {
     if (!is_finite(m)) return qnan();
     f64 scale = 0.0;
     for (usize i = 0; i < n; ++i) {
-        const f64 ad = abs(x[i] - m);
+        const f64 ad = keel::abs(x[i] - m);
         if (is_nan(ad)) return qnan();
         if (ad > scale) scale = ad;
     }
@@ -92,10 +92,10 @@ f64 skewness(ArrayRef<f64> x, bool bias_corrected) noexcept {
     m2 /= nf;
     m3 /= nf;
     if (!(m2 > 0.0)) return qnan();
-    const f64 g1 = m3 / (m2 * sqrt(m2));
+    const f64 g1 = m3 / (m2 * keel::sqrt(m2));
     if (!bias_corrected) return g1;
     if (n < 3) return qnan();
-    return g1 * sqrt(nf * (nf - 1.0)) / (nf - 2.0);
+    return g1 * keel::sqrt(nf * (nf - 1.0)) / (nf - 2.0);
 }
 
 f64 kurtosis(ArrayRef<f64> x, bool bias_corrected) noexcept {
@@ -105,7 +105,7 @@ f64 kurtosis(ArrayRef<f64> x, bool bias_corrected) noexcept {
     if (!is_finite(m)) return qnan();
     f64 scale = 0.0;
     for (usize i = 0; i < n; ++i) {
-        const f64 ad = abs(x[i] - m);
+        const f64 ad = keel::abs(x[i] - m);
         if (is_nan(ad)) return qnan();
         if (ad > scale) scale = ad;
     }
@@ -158,8 +158,8 @@ Result<f64> corrcoef(ArrayRef<f64> x, ArrayRef<f64> y) noexcept {
     f64 sy = 0.0;
     for (usize i = 0; i < n; ++i) {
         if (!is_finite(x[i]) || !is_finite(y[i])) return Error{ErrorCode::InvalidArgument};
-        const f64 adx = abs(x[i] - mx);
-        const f64 ady = abs(y[i] - my);
+        const f64 adx = keel::abs(x[i] - mx);
+        const f64 ady = keel::abs(y[i] - my);
         if (adx > sx) sx = adx;
         if (ady > sy) sy = ady;
     }
@@ -176,7 +176,7 @@ Result<f64> corrcoef(ArrayRef<f64> x, ArrayRef<f64> y) noexcept {
         syy += dy * dy;
         sxy += dx * dy;
     }
-    const f64 denom = sqrt(sxx) * sqrt(syy);
+    const f64 denom = keel::sqrt(sxx) * keel::sqrt(syy);
     if (!(denom > 0.0)) return Error{ErrorCode::Singular};
     return clamp(sxy / denom, -1.0, 1.0);
 }
@@ -197,7 +197,7 @@ Result<f64> quantile(ArrayRef<f64> x, f64 p, Allocator* alloc) {
     const f64 pos = p * as<f64>(n) - 0.5;
     if (pos <= 0.0) return sorted[0];
     if (pos >= as<f64>(n - 1)) return sorted[n - 1];
-    const usize lo = as<usize>(floor(pos));
+    const usize lo = as<usize>(keel::floor(pos));
     const f64 frac = pos - as<f64>(lo);
     return sorted[lo] * (1.0 - frac) + sorted[lo + 1] * frac;
 }

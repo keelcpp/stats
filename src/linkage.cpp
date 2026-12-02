@@ -20,7 +20,7 @@ inline usize pdist_index(usize i, usize j, usize n) noexcept {
 }
 
 inline bool parse_node_id(f64 v, usize max_exclusive, i32& out_zero_based) noexcept {
-    if (!is_finite(v) || floor(v) != v || v < 0.0 || v >= as<f64>(max_exclusive)) {
+    if (!is_finite(v) || keel::floor(v) != v || v < 0.0 || v >= as<f64>(max_exclusive)) {
         return false;
     }
     out_zero_based = as<i32>(v);

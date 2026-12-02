@@ -19,7 +19,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
         case DistanceMetric::Euclidean: {
             f64 scale = 0.0;
             for (usize k = 0; k < d; ++k) {
-                const f64 ad = abs(a[k] - b[k]);
+                const f64 ad = keel::abs(a[k] - b[k]);
                 if (is_nan(ad)) return Limits<f64>::quiet_nan();
                 if (ad > scale) scale = ad;
             }
@@ -30,7 +30,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
                 const f64 diff = (a[k] - b[k]) * inv_s;
                 s += diff * diff;
             }
-            return scale * sqrt(s);
+            return scale * keel::sqrt(s);
         }
         case DistanceMetric::SqEuclidean: {
             f64 s = 0.0;
@@ -42,13 +42,13 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
         }
         case DistanceMetric::Cityblock: {
             f64 s = 0.0;
-            for (usize k = 0; k < d; ++k) s += abs(a[k] - b[k]);
+            for (usize k = 0; k < d; ++k) s += keel::abs(a[k] - b[k]);
             return s;
         }
         case DistanceMetric::Chebychev: {
             f64 mv = 0.0;
             for (usize k = 0; k < d; ++k) {
-                const f64 diff = abs(a[k] - b[k]);
+                const f64 diff = keel::abs(a[k] - b[k]);
                 if (is_nan(diff)) return Limits<f64>::quiet_nan();
                 if (diff > mv) mv = diff;
             }
@@ -57,15 +57,15 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
         case DistanceMetric::Minkowski: {
             f64 scale = 0.0;
             for (usize k = 0; k < d; ++k) {
-                const f64 ad = abs(a[k] - b[k]);
+                const f64 ad = keel::abs(a[k] - b[k]);
                 if (is_nan(ad)) return Limits<f64>::quiet_nan();
                 if (ad > scale) scale = ad;
             }
             if (scale == 0.0 || is_inf(scale) || is_inf(p)) return scale;
             const f64 inv_s = 1.0 / scale;
             f64 s = 0.0;
-            for (usize k = 0; k < d; ++k) s += pow(abs(a[k] - b[k]) * inv_s, p);
-            return scale * pow(s, 1.0 / p);
+            for (usize k = 0; k < d; ++k) s += keel::pow(keel::abs(a[k] - b[k]) * inv_s, p);
+            return scale * keel::pow(s, 1.0 / p);
         }
         case DistanceMetric::Cosine: {
             f64 xy = 0.0;
@@ -76,7 +76,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
                 xx += a[k] * a[k];
                 yy += b[k] * b[k];
             }
-            const f64 denom = sqrt(xx) * sqrt(yy);
+            const f64 denom = keel::sqrt(xx) * keel::sqrt(yy);
             if (!(denom > 0.0)) return Limits<f64>::quiet_nan();
             const f64 dist = 1.0 - xy / denom;
             return is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
@@ -101,7 +101,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
                 aa += da * da;
                 bb += db * db;
             }
-            const f64 denom = sqrt(aa) * sqrt(bb);
+            const f64 denom = keel::sqrt(aa) * keel::sqrt(bb);
             if (!(denom > 0.0)) return Limits<f64>::quiet_nan();
             const f64 dist = 1.0 - ab / denom;
             return is_nan(dist) ? dist : clamp(dist, 0.0, 2.0);
@@ -133,7 +133,7 @@ inline f64 dist_pair_row(const f64* a, const f64* b, usize d, DistanceMetric m, 
                 const f64 diff = a[k] - b[k];
                 s += diff * diff;
             }
-            return sqrt(s);
+            return keel::sqrt(s);
         }
     }
 }

@@ -18,13 +18,13 @@ inline bool mul_overflows(usize a, usize b) noexcept {
 f64 ad_pvalue_estimated_params(f64 a2star) noexcept {
     f64 p = 0.0;
     if (a2star < 0.200) {
-        p = 1.0 - exp(-13.436 + 101.14 * a2star - 223.73 * a2star * a2star);
+        p = 1.0 - keel::exp(-13.436 + 101.14 * a2star - 223.73 * a2star * a2star);
     } else if (a2star < 0.340) {
-        p = 1.0 - exp(-8.318 + 42.796 * a2star - 59.938 * a2star * a2star);
+        p = 1.0 - keel::exp(-8.318 + 42.796 * a2star - 59.938 * a2star * a2star);
     } else if (a2star < 0.600) {
-        p = exp(0.9177 - 4.279 * a2star - 1.38 * a2star * a2star);
+        p = keel::exp(0.9177 - 4.279 * a2star - 1.38 * a2star * a2star);
     } else if (a2star < 13.0) {
-        p = exp(1.2937 - 5.709 * a2star + 0.0186 * a2star * a2star);
+        p = keel::exp(1.2937 - 5.709 * a2star + 0.0186 * a2star * a2star);
     } else {
         p = 0.0;
     }
@@ -56,9 +56,9 @@ bool invert_small_row(Array<f64>& A, usize d, Allocator* alloc) {
     }
     for (usize kk = 0; kk < d; ++kk) {
         usize piv = kk;
-        f64 pmax = abs(aug[kk * 2 * d + kk]);
+        f64 pmax = keel::abs(aug[kk * 2 * d + kk]);
         for (usize r = kk + 1; r < d; ++r) {
-            const f64 v = abs(aug[r * 2 * d + kk]);
+            const f64 v = keel::abs(aug[r * 2 * d + kk]);
             if (v > pmax) {
                 pmax = v;
                 piv = r;
@@ -95,12 +95,12 @@ f64 imhof_integrand(f64 u, ArrayRef<f64> h) noexcept {
     f64 logrho = 0.0;
     for (usize i = 0; i < h.size(); ++i) {
         const f64 hu = h[i] * u;
-        theta += atan(hu);
-        logrho += 0.25 * log1p(hu * hu);
+        theta += keel::atan(hu);
+        logrho += 0.25 * keel::log1p(hu * hu);
     }
     theta *= 0.5;
     if (logrho > 709.0) return 0.0;
-    return sin(theta) / (u * exp(logrho));
+    return keel::sin(theta) / (u * keel::exp(logrho));
 }
 
 f64 imhof_p_left(ArrayRef<f64> h) noexcept {
@@ -151,7 +151,7 @@ Result<AdTestResult> adtest(ArrayRef<f64> x, f64 alpha, Allocator* alloc) {
         s2 += d * d;
     }
     s2 /= as<f64>(n - 1);
-    const f64 sd = sqrt(s2);
+    const f64 sd = keel::sqrt(s2);
     if (!(sd > 0.0)) return Error{ErrorCode::Singular};
 
     for (usize i = 0; i < n; ++i) v[i] = (v[i] - m) / sd;
@@ -162,8 +162,8 @@ Result<AdTestResult> adtest(ArrayRef<f64> x, f64 alpha, Allocator* alloc) {
         // Use Phi(-z) == 1 - Phi(z) via erfc to avoid catastrophic tail cancellation.
         const f64 phi_lo = norm_cdf(v[i], 0.0, 1.0);
         const f64 surv_hi = norm_cdf(-v[n - 1 - i], 0.0, 1.0);
-        const f64 ln_lo = log(max(phi_lo, 1e-300));
-        const f64 ln_hi = log(max(surv_hi, 1e-300));
+        const f64 ln_lo = keel::log(max(phi_lo, 1e-300));
+        const f64 ln_hi = keel::log(max(surv_hi, 1e-300));
         sum += (2.0 * as<f64>(i) + 1.0) * (ln_lo + ln_hi);
     }
     const f64 nf = as<f64>(n);
@@ -335,7 +335,7 @@ Result<DwTestResult> dwtest(MatRef<f64> x, ArrayRef<f64> r, bool exact, Allocato
         const f64 mu = tr_ma / df;
         const f64 var = 2.0 * (tr_ma2 - mu * tr_ma) / (df * (df + 2.0));
         if (var > 0.0) {
-            p_left = norm_cdf((dw - mu) / sqrt(var), 0.0, 1.0);
+            p_left = norm_cdf((dw - mu) / keel::sqrt(var), 0.0, 1.0);
         } else {
             p_left = (dw < mu) ? 0.0 : ((dw > mu) ? 1.0 : 0.5);
         }

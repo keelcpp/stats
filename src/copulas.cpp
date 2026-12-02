@@ -42,9 +42,9 @@ bool chol_lower_inplace(f64* mat, usize d, f64& log_half_det_out) noexcept {
         if (!(diag > 0.0) || !is_finite(diag)) {
             return false;
         }
-        const f64 ljj = sqrt(diag);
+        const f64 ljj = keel::sqrt(diag);
         mat[j * d + j] = ljj;
-        log_half_det += log(ljj);
+        log_half_det += keel::log(ljj);
         for (usize i = j + 1; i < d; ++i) {
             f64 s = mat[i * d + j];
             for (usize k = 0; k < j; ++k) {
@@ -99,17 +99,17 @@ f64 bivnorm_cdf(f64 a, f64 b, f64 rho) noexcept {
         return max(0.0, std_phi(a) - std_phi(-b));
     }
 
-    const f64 theta_rho = asin(rho);
+    const f64 theta_rho = keel::asin(rho);
     auto integrand = [&](f64 t) noexcept -> f64 {
-        const f64 st = sin(t);
-        const f64 ct = cos(t);
+        const f64 st = keel::sin(t);
+        const f64 ct = keel::cos(t);
         const f64 ct2 = ct * ct;
         if (!(ct2 > 0.0)) {
             return 0.0;
         }
         const f64 num = (a - b * st) * (a - b * st) + b * b * ct2;
         const f64 exponent = -0.5 * num / ct2;
-        return (exponent < -745.0) ? 0.0 : exp(exponent);
+        return (exponent < -745.0) ? 0.0 : keel::exp(exponent);
     };
     auto integrate_gl = [&](f64 lo, f64 hi, i32 panels) noexcept -> f64 {
         const f64 step = (hi - lo) / as<f64>(panels);
@@ -130,7 +130,7 @@ f64 bivnorm_cdf(f64 a, f64 b, f64 rho) noexcept {
     };
 
     const f64 inv_2pi = 1.0 / (2.0 * kPi);
-    if (abs(rho) <= 0.925) {
+    if (keel::abs(rho) <= 0.925) {
         const f64 val = std_phi(a) * std_phi(b) + inv_2pi * integrate_gl(0.0, theta_rho, 4);
         return clamp(val, 0.0, 1.0);
     }
@@ -203,7 +203,7 @@ Error copula_pdf_gaussian(MatRef<f64> u, MatRef<f64> r, MutArrayRef<f64> out, Al
             yty += y[j] * y[j];
             ztz += z[j] * z[j];
         }
-        out[i] = exp(-log_half_det - 0.5 * (yty - ztz));
+        out[i] = keel::exp(-log_half_det - 0.5 * (yty - ztz));
     }
     return Error::ok();
 }
@@ -275,9 +275,9 @@ Error copula_pdf_t(MatRef<f64> u, MatRef<f64> r, f64 nu, MutArrayRef<f64> out, A
 
     const f64 dd = as<f64>(d);
     const f64 log_norm_mv = stem::specfun::gammaln(0.5 * (nu + dd)) - stem::specfun::gammaln(0.5 * nu) -
-                            0.5 * dd * log(nu * kPi) - log_half_det;
+                            0.5 * dd * keel::log(nu * kPi) - log_half_det;
     const f64 log_norm_uni =
-        stem::specfun::gammaln(0.5 * (nu + 1.0)) - stem::specfun::gammaln(0.5 * nu) - 0.5 * log(nu * kPi);
+        stem::specfun::gammaln(0.5 * (nu + 1.0)) - stem::specfun::gammaln(0.5 * nu) - 0.5 * keel::log(nu * kPi);
 
     Array<f64> z(d, 0.0, scratch.allocator());
     Array<f64> y(d, 0.0, scratch.allocator());
@@ -311,12 +311,12 @@ Error copula_pdf_t(MatRef<f64> u, MatRef<f64> r, f64 nu, MutArrayRef<f64> out, A
         for (usize j = 0; j < d; ++j) {
             yty += y[j] * y[j];
         }
-        const f64 log_mv = log_norm_mv - 0.5 * (nu + dd) * log1p(yty / nu);
+        const f64 log_mv = log_norm_mv - 0.5 * (nu + dd) * keel::log1p(yty / nu);
         f64 log_unis = 0.0;
         for (usize j = 0; j < d; ++j) {
-            log_unis += log_norm_uni - 0.5 * (nu + 1.0) * log1p(z[j] * z[j] / nu);
+            log_unis += log_norm_uni - 0.5 * (nu + 1.0) * keel::log1p(z[j] * z[j] / nu);
         }
-        out[i] = exp(log_mv - log_unis);
+        out[i] = keel::exp(log_mv - log_unis);
     }
     return Error::ok();
 }
@@ -343,20 +343,20 @@ Error copula_pdf_clayton(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noe
             out[i] = 0.0;
             continue;
         }
-        const f64 lu = log(u);
-        const f64 lv = log(v);
+        const f64 lu = keel::log(u);
+        const f64 lv = keel::log(v);
         const f64 a_lu = -alpha * lu;
         const f64 a_lv = -alpha * lv;
         const f64 m = max(a_lu, a_lv);
-        const f64 inner = exp(a_lu - m) + exp(a_lv - m) - exp(-m);
+        const f64 inner = keel::exp(a_lu - m) + keel::exp(a_lv - m) - keel::exp(-m);
         if (!(inner > 0.0)) {
             out[i] = 0.0;
             continue;
         }
-        const f64 log_t = m + log(inner);
+        const f64 log_t = m + keel::log(inner);
         const f64 log_pdf =
-            log1p(alpha) - (1.0 + alpha) * (lu + lv) - (2.0 + 1.0 / alpha) * log_t;
-        out[i] = exp(log_pdf);
+            keel::log1p(alpha) - (1.0 + alpha) * (lu + lv) - (2.0 + 1.0 / alpha) * log_t;
+        out[i] = keel::exp(log_pdf);
     }
     return Error::ok();
 }
@@ -391,15 +391,15 @@ Error copula_cdf_clayton(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noe
             out[i] = min(1.0, u);
             continue;
         }
-        const f64 a_lu = -alpha * log(u);
-        const f64 a_lv = -alpha * log(v);
+        const f64 a_lu = -alpha * keel::log(u);
+        const f64 a_lv = -alpha * keel::log(v);
         const f64 m = max(a_lu, a_lv);
-        const f64 inner = exp(a_lu - m) + exp(a_lv - m) - exp(-m);
+        const f64 inner = keel::exp(a_lu - m) + keel::exp(a_lv - m) - keel::exp(-m);
         if (!(inner > 0.0)) {
             out[i] = 0.0;
             continue;
         }
-        out[i] = exp(-(m + log(inner)) / alpha);
+        out[i] = keel::exp(-(m + keel::log(inner)) / alpha);
     }
     return Error::ok();
 }
@@ -415,7 +415,7 @@ Error copula_pdf_frank(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexc
     if (u_mat.cols() != 2u || out.size() < n) {
         return Error{ErrorCode::InvalidArgument};
     }
-    const f64 em_a_m1 = expm1(-alpha); // exp(-alpha) - 1
+    const f64 em_a_m1 = keel::expm1(-alpha); // exp(-alpha) - 1
     for (usize i = 0; i < n; ++i) {
         const f64 u = u_mat(i, 0);
         const f64 v = u_mat(i, 1);
@@ -427,15 +427,15 @@ Error copula_pdf_frank(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexc
             out[i] = 0.0;
             continue;
         }
-        if (abs(alpha) < 1e-8) {
+        if (keel::abs(alpha) < 1e-8) {
             // Smooth Taylor limit around independence (alpha == 0).
             out[i] = 1.0 + alpha * (1.0 - 2.0 * u) * (1.0 - 2.0 * v);
             continue;
         }
-        const f64 em_au_m1 = expm1(-alpha * u);
-        const f64 em_av_m1 = expm1(-alpha * v);
+        const f64 em_au_m1 = keel::expm1(-alpha * u);
+        const f64 em_av_m1 = keel::expm1(-alpha * v);
         const f64 denom = -em_a_m1 - em_au_m1 * em_av_m1;
-        out[i] = -alpha * em_a_m1 * exp(-alpha * (u + v)) / (denom * denom);
+        out[i] = -alpha * em_a_m1 * keel::exp(-alpha * (u + v)) / (denom * denom);
     }
     return Error::ok();
 }
@@ -451,7 +451,7 @@ Error copula_cdf_frank(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexc
     if (u_mat.cols() != 2u || out.size() < n) {
         return Error{ErrorCode::InvalidArgument};
     }
-    const f64 em_a_m1 = expm1(-alpha);
+    const f64 em_a_m1 = keel::expm1(-alpha);
     for (usize i = 0; i < n; ++i) {
         const f64 u = u_mat(i, 0);
         const f64 v = u_mat(i, 1);
@@ -471,12 +471,12 @@ Error copula_cdf_frank(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noexc
             out[i] = min(1.0, u);
             continue;
         }
-        if (abs(alpha) < 1e-8) {
+        if (keel::abs(alpha) < 1e-8) {
             out[i] = u * v * (1.0 + 0.5 * alpha * (1.0 - u) * (1.0 - v));
             continue;
         }
-        const f64 ratio = (expm1(-alpha * u) * expm1(-alpha * v)) / em_a_m1;
-        out[i] = -log1p(ratio) / alpha;
+        const f64 ratio = (keel::expm1(-alpha * u) * keel::expm1(-alpha * v)) / em_a_m1;
+        out[i] = -keel::log1p(ratio) / alpha;
     }
     return Error::ok();
 }
@@ -511,18 +511,18 @@ Error copula_pdf_gumbel(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noex
             out[i] = 0.0;
             continue;
         }
-        const f64 lu = -log(u);
-        const f64 lv = -log(v);
+        const f64 lu = -keel::log(u);
+        const f64 lv = -keel::log(v);
         // Scale by m = max(lu, lv) so pow(lu, alpha) never overflows for large alpha.
         const f64 m = max(lu, lv);
         const f64 ru = lu / m;
         const f64 rv = lv / m;
-        const f64 s = pow(ru, alpha) + pow(rv, alpha);
-        const f64 log_a = alpha * log(m) + log(s);
-        const f64 a_inv_a = m * pow(s, 1.0 / alpha);
-        const f64 log_pdf = -a_inv_a - log(u) - log(v) + (alpha - 1.0) * (log(lu) + log(lv)) +
-                            (1.0 / alpha - 2.0) * log_a + log((alpha - 1.0) + a_inv_a);
-        out[i] = exp(log_pdf);
+        const f64 s = keel::pow(ru, alpha) + keel::pow(rv, alpha);
+        const f64 log_a = alpha * keel::log(m) + keel::log(s);
+        const f64 a_inv_a = m * keel::pow(s, 1.0 / alpha);
+        const f64 log_pdf = -a_inv_a - keel::log(u) - keel::log(v) + (alpha - 1.0) * (keel::log(lu) + keel::log(lv)) +
+                            (1.0 / alpha - 2.0) * log_a + keel::log((alpha - 1.0) + a_inv_a);
+        out[i] = keel::exp(log_pdf);
     }
     return Error::ok();
 }
@@ -561,11 +561,11 @@ Error copula_cdf_gumbel(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noex
             out[i] = u * v;
             continue;
         }
-        const f64 lu = -log(u);
-        const f64 lv = -log(v);
+        const f64 lu = -keel::log(u);
+        const f64 lv = -keel::log(v);
         const f64 m = max(lu, lv);
-        const f64 s = pow(lu / m, alpha) + pow(lv / m, alpha);
-        out[i] = exp(-m * pow(s, 1.0 / alpha));
+        const f64 s = keel::pow(lu / m, alpha) + keel::pow(lv / m, alpha);
+        out[i] = keel::exp(-m * keel::pow(s, 1.0 / alpha));
     }
     return Error::ok();
 }

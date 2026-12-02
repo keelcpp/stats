@@ -38,7 +38,7 @@ f64 as89_upper(f64 d_stat, usize n, f64 n3c) noexcept {
     static constexpr f64 c[12] = {0.2274, 0.2531, 0.1745, 0.0758, 0.1033, 0.3932,
                                   0.0879, 0.0151, 0.0072, 0.0831, 0.0131, 0.00046};
     const f64 nd = as<f64>(n);
-    const f64 x = (2.0 * (d_stat - 1.0) / n3c - 1.0) * sqrt(nd - 1.0);
+    const f64 x = (2.0 * (d_stat - 1.0) / n3c - 1.0) * keel::sqrt(nd - 1.0);
     const f64 y = x * x;
     const f64 u = x * (c[0] + (c[1] + c[2] / nd) / nd +
                        y * (-c[3] + (c[4] + c[5] / nd) / nd -
@@ -46,7 +46,7 @@ f64 as89_upper(f64 d_stat, usize n, f64 n3c) noexcept {
                                  y * (c[8] - c[9] / nd + y * (c[10] - c[11] * y) / nd))) /
                            nd) /
                   nd;
-    const f64 pv = u / exp(0.5 * y) + 0.5 * erfc(x * kInvSqrt2);
+    const f64 pv = u / keel::exp(0.5 * y) + 0.5 * keel::erfc(x * kInvSqrt2);
     return min(1.0, max(0.0, pv));
 }
 
@@ -201,7 +201,7 @@ f64 corr_pearson_pval(CorrTail tail, f64 r, usize n) noexcept {
     if (n < 3 || is_nan(r)) {
         return qnan();
     }
-    if (abs(r) >= 1.0) {
+    if (keel::abs(r) >= 1.0) {
         const bool pos = (r > 0.0);
         switch (tail) {
         case CorrTail::Both:
@@ -213,10 +213,10 @@ f64 corr_pearson_pval(CorrTail tail, f64 r, usize n) noexcept {
         }
     }
     const f64 df = as<f64>(n) - 2.0;
-    const f64 t = r * sqrt(df / ((1.0 - r) * (1.0 + r)));
+    const f64 t = r * keel::sqrt(df / ((1.0 - r) * (1.0 + r)));
     switch (tail) {
     case CorrTail::Both:
-        return min(1.0, 2.0 * t_cdf(-abs(t), df));
+        return min(1.0, 2.0 * t_cdf(-keel::abs(t), df));
     case CorrTail::Right:
         return min(1.0, t_cdf(-t, df));
     case CorrTail::Left:
@@ -272,12 +272,12 @@ f64 corr_kendall_normal_pval(CorrTail tail, f64 tau, usize n) noexcept {
     if (n < 2 || is_nan(tau)) {
         return qnan();
     }
-    if (abs(tau) >= 1.0) {
+    if (keel::abs(tau) >= 1.0) {
         return rank_tail_from_lu(tail, tau > 0.0 ? 1.0 : 0.0, tau > 0.0 ? 0.0 : 1.0);
     }
     const f64 nd = as<f64>(n);
-    const f64 z = 3.0 * tau * sqrt(nd * (nd - 1.0)) / sqrt(2.0 * (2.0 * nd + 5.0));
-    const f64 phi = 0.5 * erfc(-z * kInvSqrt2);
+    const f64 z = 3.0 * tau * keel::sqrt(nd * (nd - 1.0)) / keel::sqrt(2.0 * (2.0 * nd + 5.0));
+    const f64 phi = 0.5 * keel::erfc(-z * kInvSqrt2);
     switch (tail) {
     case CorrTail::Left:
         return min(1.0, phi);
@@ -416,14 +416,14 @@ Result<OutlierBounds> grubbs_outliers(ArrayRef<f64> x, f64 alpha, MutArrayRef<u8
             const f64 d = v[i] - cen;
             ss += d * d;
         }
-        astd = sqrt(ss / (md - 1.0));
+        astd = keel::sqrt(ss / (md - 1.0));
         if (!(astd > 0.0)) {
             break;
         }
         usize jmax = 0;
         f64 amax = -1.0;
         for (usize j = 0; j < m; ++j) {
-            const f64 ad = abs(v[j] - cen);
+            const f64 ad = keel::abs(v[j] - cen);
             if (ad > amax) {
                 amax = ad;
                 jmax = j;
@@ -431,7 +431,7 @@ Result<OutlierBounds> grubbs_outliers(ArrayRef<f64> x, f64 alpha, MutArrayRef<u8
         }
         const f64 dof = md - 2.0;
         const f64 t = t_inv(alpha / (2.0 * md), dof);
-        thr = ((md - 1.0) / sqrt(md)) * abs(t) / sqrt(dof + t * t);
+        thr = ((md - 1.0) / keel::sqrt(md)) * keel::abs(t) / keel::sqrt(dof + t * t);
         if (amax / astd > thr) {
             v.remove_at(jmax);
         } else {
@@ -471,7 +471,7 @@ Result<OutlierBounds> gesd_outliers(ArrayRef<f64> x, f64 alpha, i64 max_outliers
         return out_bounds;
     }
     const usize maxo =
-        (max_outliers >= 0) ? as<usize>(max_outliers) : as<usize>(ceil(0.1 * as<f64>(nv)));
+        (max_outliers >= 0) ? as<usize>(max_outliers) : as<usize>(keel::ceil(0.1 * as<f64>(nv)));
     // Rosner's GESD requires at least 3 observations in the final test (dof = m - 2 >= 1).
     const usize rounds = min(nv - 2, maxo);
     if (rounds == 0) {
@@ -496,11 +496,11 @@ Result<OutlierBounds> gesd_outliers(ArrayRef<f64> x, f64 alpha, i64 max_outliers
             const f64 d = v[j] - amean[it];
             ss += d * d;
         }
-        astd[it] = (m >= 2) ? sqrt(ss / (md - 1.0)) : 0.0;
+        astd[it] = (m >= 2) ? keel::sqrt(ss / (md - 1.0)) : 0.0;
         usize jmax = 0;
         f64 amax = -1.0;
         for (usize j = 0; j < m; ++j) {
-            const f64 ad = abs(v[j] - amean[it]);
+            const f64 ad = keel::abs(v[j] - amean[it]);
             if (ad > amax) {
                 amax = ad;
                 jmax = j;
@@ -512,7 +512,7 @@ Result<OutlierBounds> gesd_outliers(ArrayRef<f64> x, f64 alpha, i64 max_outliers
         const f64 dof = nm1 - 2.0;
         const f64 pp = 1.0 - alpha / (2.0 * nm1);
         const f64 t = t_inv(pp, dof);
-        lam[it] = (nm1 - 1.0) * t / sqrt((dof + t * t) * nm1);
+        lam[it] = (nm1 - 1.0) * t / keel::sqrt((dof + t * t) * nm1);
     }
     i64 last = -1;
     for (usize it = 0; it < rounds; ++it) {
@@ -556,7 +556,7 @@ Error smooth_gaussian(StridedVecRef<f64> src, i64 kb, i64 kf, f64 sigma, bool om
                 continue;
             }
             const f64 dd = as<f64>(j - i);
-            const f64 wt = (sigma > 0.0) ? exp(-dd * dd * inv2s2) : ((j == i) ? 1.0 : 0.0);
+            const f64 wt = (sigma > 0.0) ? keel::exp(-dd * dd * inv2s2) : ((j == i) ? 1.0 : 0.0);
             ssum += wt * v;
             sw += wt;
         }
@@ -600,9 +600,9 @@ Result<Array<f64>> smooth_sgolay_matrix(i32 frame_len, i32 deg, Allocator* alloc
     }
     for (i32 col = 0; col < p1; ++col) {
         i32 piv = col;
-        f64 best = abs(aug[as<usize>(col) * as<usize>(w) + as<usize>(col)]);
+        f64 best = keel::abs(aug[as<usize>(col) * as<usize>(w) + as<usize>(col)]);
         for (i32 r = col + 1; r < p1; ++r) {
-            const f64 v = abs(aug[as<usize>(r) * as<usize>(w) + as<usize>(col)]);
+            const f64 v = keel::abs(aug[as<usize>(r) * as<usize>(w) + as<usize>(col)]);
             if (v > best) {
                 best = v;
                 piv = r;
@@ -708,7 +708,7 @@ Error smooth_local_regress(StridedVecRef<f64> src, i32 frame_len, i32 deg,
         }
         f64 dmax = 0.0;
         for (i32 j = lo; j < lo + frame_len; ++j) {
-            const f64 d = abs(as<f64>(j - i));
+            const f64 d = keel::abs(as<f64>(j - i));
             if (d > dmax) {
                 dmax = d;
             }
@@ -720,7 +720,7 @@ Error smooth_local_regress(StridedVecRef<f64> src, i32 frame_len, i32 deg,
         f64 ata[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
         f64 atb[3] = {0, 0, 0};
         for (i32 j = lo; j < lo + frame_len; ++j) {
-            f64 u = abs(as<f64>(j - i)) / dmax;
+            f64 u = keel::abs(as<f64>(j - i)) / dmax;
             if (u > 1.0) {
                 u = 1.0;
             }
@@ -753,9 +753,9 @@ Error smooth_local_regress(StridedVecRef<f64> src, i32 frame_len, i32 deg,
         bool ok = true;
         for (i32 col = 0; col < p && ok; ++col) {
             i32 piv = col;
-            f64 best = abs(mat[col * p + col]);
+            f64 best = keel::abs(mat[col * p + col]);
             for (i32 r = col + 1; r < p; ++r) {
-                const f64 v = abs(mat[r * p + col]);
+                const f64 v = keel::abs(mat[r * p + col]);
                 if (v > best) {
                     best = v;
                     piv = r;
@@ -836,11 +836,11 @@ Error hampel_1d(ArrayRef<f64> src, i32 k, f64 nsigmas, MutArrayRef<f64> dst, Mut
         }
         const f64 med = win_median_inplace(copy1.data(), len);
         for (usize j = 0; j < len; ++j) {
-            devs[j] = abs(buf[j] - med);
+            devs[j] = keel::abs(buf[j] - med);
         }
         const f64 mad = win_median_inplace(devs.data(), len);
         const f64 sig = kMadToStd * mad;
-        const bool is_out = !is_nan(src[ui]) && (abs(src[ui] - med) > nsigmas * sig);
+        const bool is_out = !is_nan(src[ui]) && (keel::abs(src[ui] - med) > nsigmas * sig);
         dst[ui] = is_out ? med : src[ui];
         if (!mask.empty()) {
             mask[ui] = is_out ? 1u : 0u;

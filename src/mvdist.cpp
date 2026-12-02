@@ -52,7 +52,7 @@ bool psd_quad_forms(MatRef<f64> x0, MatRef<f64> sig, Array<f64>& quad, f64& log_
         if (!is_finite(eval[i])) {
             return false;
         }
-        max_abs = max(max_abs, abs(eval[i]));
+        max_abs = max(max_abs, keel::abs(eval[i]));
     }
     const f64 tol = as<f64>(d) * Limits<f64>::kEpsilon * max(max_abs, 1.0);
     for (usize i = 0; i < d; ++i) {
@@ -67,7 +67,7 @@ bool psd_quad_forms(MatRef<f64> x0, MatRef<f64> sig, Array<f64>& quad, f64& log_
         if (eval[i] <= tol) {
             degenerate = true;
         }
-        log_half_det += 0.5 * log(max(eval[i], 0.0));
+        log_half_det += 0.5 * keel::log(max(eval[i], 0.0));
     }
 
     quad.assign(n, 0.0);
@@ -139,7 +139,7 @@ Error mvnpdf_full(MatRef<f64> x0, MatRef<f64> sigma, MutArrayRef<f64> out, Alloc
     }
     const f64 base = -0.5 * as<f64>(d) * kLog2Pi;
     for (usize r = 0; r < n; ++r) {
-        out[r] = exp(base - log_half_det - 0.5 * quad[r]);
+        out[r] = keel::exp(base - log_half_det - 0.5 * quad[r]);
     }
     return Error::ok();
 }
@@ -154,7 +154,7 @@ Error mvnpdf_diag(MatRef<f64> x0, ArrayRef<f64> diag_var, MutArrayRef<f64> out) 
         if (!(diag_var[j] > 0.0) || !is_finite(diag_var[j])) {
             return Error{ErrorCode::InvalidArgument};
         }
-        log_half_det += 0.5 * log(diag_var[j]);
+        log_half_det += 0.5 * keel::log(diag_var[j]);
     }
     if (x0.empty()) {
         return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument};
@@ -170,7 +170,7 @@ Error mvnpdf_diag(MatRef<f64> x0, ArrayRef<f64> diag_var, MutArrayRef<f64> out) 
             const f64 dx = x0(r, j);
             q += dx * dx / diag_var[j];
         }
-        out[r] = exp(base - log_half_det - 0.5 * q);
+        out[r] = keel::exp(base - log_half_det - 0.5 * q);
     }
     return Error::ok();
 }
@@ -204,7 +204,7 @@ Error mvtpdf_full(MatRef<f64> x, MatRef<f64> corr, ArrayRef<f64> df_per_row, Mut
         if (!(diag > 0.0) || !is_finite(diag)) {
             return Error{ErrorCode::Singular};
         }
-        sq[i] = sqrt(diag);
+        sq[i] = keel::sqrt(diag);
         if (diag != 1.0) {
             unit_diag = false;
         }
@@ -231,13 +231,13 @@ Error mvtpdf_full(MatRef<f64> x, MatRef<f64> corr, ArrayRef<f64> df_per_row, Mut
     for (usize r = 0; r < n; ++r) {
         const f64 nu = df_per_row[r];
         if (is_inf(nu)) {
-            out[r] = exp(mvn_base - log_half_det - 0.5 * quad[r]);
+            out[r] = keel::exp(mvn_base - log_half_det - 0.5 * quad[r]);
             continue;
         }
         const f64 logpdf = stem::specfun::gammaln(0.5 * (nu + dd)) - stem::specfun::gammaln(0.5 * nu) -
-                           0.5 * dd * log(nu * kPi) - log_half_det -
-                           0.5 * (nu + dd) * log1p(quad[r] / nu);
-        out[r] = exp(logpdf);
+                           0.5 * dd * keel::log(nu * kPi) - log_half_det -
+                           0.5 * (nu + dd) * keel::log1p(quad[r] / nu);
+        out[r] = keel::exp(logpdf);
     }
     return Error::ok();
 }
@@ -269,7 +269,7 @@ Error mnpdf_rows(MatRef<f64> x, MatRef<f64> p, MutArrayRef<f64> out) noexcept {
                 x_nan = true;
             }
             n_tot += v;
-            if (v < 0.0 || !is_finite(v) || v != round(v)) {
+            if (v < 0.0 || !is_finite(v) || v != keel::round(v)) {
                 x_bad = true;
             }
         }
@@ -282,10 +282,10 @@ Error mnpdf_rows(MatRef<f64> x, MatRef<f64> p, MutArrayRef<f64> out) noexcept {
             }
             p_sum += v;
         }
-        if (is_nan(p_sum) || abs(p_sum - 1.0) > as<f64>(k) * eps_d) {
+        if (is_nan(p_sum) || keel::abs(p_sum - 1.0) > as<f64>(k) * eps_d) {
             p_bad = true;
         }
-        const bool n_bad = x_nan || !is_finite(n_tot) || (n_tot < 0.0) || (round(n_tot) != n_tot);
+        const bool n_bad = x_nan || !is_finite(n_tot) || (n_tot < 0.0) || (keel::round(n_tot) != n_tot);
         if (p_bad || n_bad) {
             out[r] = qnan;
             continue;
@@ -299,10 +299,10 @@ Error mnpdf_rows(MatRef<f64> x, MatRef<f64> p, MutArrayRef<f64> out) noexcept {
             const f64 xv = x(r, j);
             lp -= stem::specfun::gammaln(xv + 1.0);
             if (xv > 0.0) {
-                lp += xv * log(p(pr, j));
+                lp += xv * keel::log(p(pr, j));
             }
         }
-        out[r] = exp(lp);
+        out[r] = keel::exp(lp);
     }
     return Error::ok();
 }
@@ -331,7 +331,7 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
         if (!is_finite(d)) {
             return Error{ErrorCode::InvalidArgument};
         }
-        max_diag = max(max_diag, abs(d));
+        max_diag = max(max_diag, keel::abs(d));
     }
     const f64 sym_tol = 10.0 * Limits<f64>::kEpsilon * max(max_diag, 1.0);
     for (usize j = 0; j < n; ++j) {
@@ -341,7 +341,7 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
             if (!is_finite(a) || !is_finite(b)) {
                 return Error{ErrorCode::InvalidArgument};
             }
-            if (abs(a - b) > sym_tol * max(1.0, max(abs(a), abs(b)))) {
+            if (keel::abs(a - b) > sym_tol * max(1.0, max(keel::abs(a), keel::abs(b)))) {
                 out.non_pd_count = n;
                 out.rows = 0;
                 out.cols = 0;
@@ -377,9 +377,9 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
 
     f64 max_abs_d = 0.0;
     for (usize i = 0; i < n; ++i) {
-        max_abs_d = max(max_abs_d, abs(eval[i]));
+        max_abs_d = max(max_abs_d, keel::abs(eval[i]));
     }
-    const f64 tol = pow(Limits<f64>::kEpsilon, 0.75) * max_abs_d;
+    const f64 tol = keel::pow(Limits<f64>::kEpsilon, 0.75) * max_abs_d;
 
     usize neg_cnt = 0;
     for (usize i = 0; i < n; ++i) {
@@ -408,14 +408,14 @@ Result<CholCovResult> cholcov(MatRef<f64> sigma, Allocator* alloc) {
         usize max_j = 0;
         f64 max_abs = -1.0;
         for (usize j = 0; j < n; ++j) {
-            const f64 a = abs(evec[j + col * n]);
+            const f64 a = keel::abs(evec[j + col * n]);
             if (a > max_abs) {
                 max_abs = a;
                 max_j = j;
             }
         }
         const f64 sign = (evec[max_j + col * n] < 0.0) ? -1.0 : 1.0;
-        const f64 s = sign * sqrt(eval[col]);
+        const f64 s = sign * keel::sqrt(eval[col]);
         for (usize j = 0; j < n; ++j) {
             out.t[k + j * r] = s * evec[j + col * n];
         }
@@ -436,7 +436,7 @@ Error corrcov(MatRef<f64> c, MutMatRef<f64> out_r, MutArrayRef<f64> out_sigma) n
         if (!(v >= 0.0) || !is_finite(v)) {
             return Error{ErrorCode::InvalidArgument};
         }
-        out_sigma[i] = sqrt(v);
+        out_sigma[i] = keel::sqrt(v);
     }
     const f64 nanv = Limits<f64>::quiet_nan();
     for (usize j = 0; j < n; ++j) {
@@ -481,7 +481,7 @@ Result<f64> genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usi
         if (is_inf(x)) {
             return (x < 0.0) ? 0.0 : 1.0;
         }
-        return 0.5 * erfc(-x * kInvSqrt2);
+        return 0.5 * keel::erfc(-x * kInvSqrt2);
     };
     const f64 d0 = eval_phi(a[0] / l(0, 0));
     const f64 e0 = eval_phi(b[0] / l(0, 0));
@@ -495,8 +495,8 @@ Result<f64> genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usi
     const Array<i32> primes = generate_primes(m, scratch.allocator());
     Array<f64> alpha(m, 0.0, scratch.allocator());
     for (usize k = 0; k < m; ++k) {
-        const f64 rt = sqrt(as<f64>(primes[k]));
-        alpha[k] = rt - floor(rt);
+        const f64 rt = keel::sqrt(as<f64>(primes[k]));
+        alpha[k] = rt - keel::floor(rt);
     }
 
     Array<f64> y(m, 0.0, scratch.allocator());
@@ -548,7 +548,7 @@ Result<f64> genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usi
             const f64 pd = as<f64>(p);
             for (usize k = 0; k < m; ++k) {
                 const f64 v = pd * alpha[k] + shift[k];
-                w[k] = v - floor(v);
+                w[k] = v - keel::floor(v);
             }
             const f64 f1 = eval_integrand(w);
             for (usize k = 0; k < m; ++k) {
@@ -563,7 +563,7 @@ Result<f64> genz_sov_mvncdf(MatRef<f64> l, ArrayRef<f64> a, ArrayRef<f64> b, usi
         mean_est += delta / as<f64>(completed_batches);
         m2 += delta * (batch_mean - mean_est);
         if (completed_batches >= 4) {
-            const f64 se = sqrt(m2 / as<f64>(completed_batches * (completed_batches - 1)));
+            const f64 se = keel::sqrt(m2 / as<f64>(completed_batches * (completed_batches - 1)));
             if (se <= tol) {
                 break;
             }
@@ -620,7 +620,7 @@ Result<f64> mvtcdf_mc(MatRef<f64> l, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu,
             z[j] = random::normal_f64(gen);
         }
         const f64 chi2_draw = is_inf(df) ? df : max(random::chi_squared_f64(gen, df), 1e-300);
-        const f64 scale = is_inf(df) ? 1.0 : sqrt(df / chi2_draw);
+        const f64 scale = is_inf(df) ? 1.0 : keel::sqrt(df / chi2_draw);
         // Pass 1: +z
         bool inside = true;
         for (usize j = 0; j < d; ++j) {

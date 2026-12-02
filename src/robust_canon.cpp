@@ -26,9 +26,9 @@ constexpr f64 kSqrtEps = 1.4901161193847656e-08;
 bool gauss_solve(f64* m, f64* b, usize p) noexcept {
     for (usize k = 0; k < p; ++k) {
         usize piv = k;
-        f64 pmax = abs(m[k * p + k]);
+        f64 pmax = keel::abs(m[k * p + k]);
         for (usize rr = k + 1; rr < p; ++rr) {
-            const f64 v = abs(m[rr * p + k]);
+            const f64 v = keel::abs(m[rr * p + k]);
             if (v > pmax) {
                 pmax = v;
                 piv = rr;
@@ -92,11 +92,11 @@ bool weighted_ls(const f64* x, usize n, usize p, const f64* y, const f64* w, f64
 }
 
 f64 robust_weight_val(RobustWeight wt, f64 u) noexcept {
-    const f64 a = abs(u);
+    const f64 a = keel::abs(u);
     switch (wt) {
     case RobustWeight::Andrews: {
         const f64 r = max(kSqrtEps, a);
-        return (r < kPi) ? (sin(r) / r) : 0.0;
+        return (r < kPi) ? (keel::sin(r) / r) : 0.0;
     }
     case RobustWeight::Bisquare: {
         if (a >= 1.0) {
@@ -113,14 +113,14 @@ f64 robust_weight_val(RobustWeight wt, f64 u) noexcept {
         return 1.0 / max(1.0, a);
     case RobustWeight::Logistic: {
         const f64 r = max(kSqrtEps, a);
-        return tanh(r) / r;
+        return keel::tanh(r) / r;
     }
     case RobustWeight::Ols:
         return 1.0;
     case RobustWeight::Talwar:
         return (a < 1.0) ? 1.0 : 0.0;
     case RobustWeight::Welsch:
-        return exp(-(u * u));
+        return keel::exp(-(u * u));
     }
     return 1.0;
 }
@@ -130,7 +130,7 @@ f64 madsigma(ArrayRef<f64> r_in, usize p, Allocator* alloc) {
     ArenaTemp scratch = get_scratch(alloc);
     Array<f64> r(n, 0.0, scratch.allocator());
     for (usize i = 0; i < n; ++i) {
-        r[i] = abs(r_in[i]);
+        r[i] = keel::abs(r_in[i]);
     }
     sort(r.begin(), r.end());
     const usize start = (p >= 1) ? (p - 1) : 0;
@@ -157,7 +157,7 @@ f64 sample_std_vec(ArrayRef<f64> v) noexcept {
         const f64 d = v[i] - m;
         ss += d * d;
     }
-    return sqrt(ss / as<f64>(n - 1));
+    return keel::sqrt(ss / as<f64>(n - 1));
 }
 
 bool invert_row_major(ArrayRef<f64> c, usize d, Array<f64>& out, Allocator* alloc) {
@@ -171,9 +171,9 @@ bool invert_row_major(ArrayRef<f64> c, usize d, Array<f64>& out, Allocator* allo
     }
     for (usize k = 0; k < d; ++k) {
         usize piv = k;
-        f64 pmax = abs(a[k * 2 * d + k]);
+        f64 pmax = keel::abs(a[k * 2 * d + k]);
         for (usize rr = k + 1; rr < d; ++rr) {
-            const f64 v = abs(a[rr * 2 * d + k]);
+            const f64 v = keel::abs(a[rr * 2 * d + k]);
             if (v > pmax) {
                 pmax = v;
                 piv = rr;
@@ -231,9 +231,9 @@ void compute_leverage(const f64* x, usize n, usize p, Array<f64>& h, Allocator* 
     }
     for (usize col = 0; col < p; ++col) {
         usize piv = col;
-        f64 best = abs(xtx[col * p + col]);
+        f64 best = keel::abs(xtx[col * p + col]);
         for (usize r = col + 1; r < p; ++r) {
-            const f64 v = abs(xtx[r * p + col]);
+            const f64 v = keel::abs(xtx[r * p + col]);
             if (v > best) {
                 best = v;
                 piv = r;
@@ -346,7 +346,7 @@ f64 pearson_centered(const f64* a, const f64* b, usize n) noexcept {
     if (saa <= 0.0 || sbb <= 0.0) {
         return Limits<f64>::quiet_nan();
     }
-    return sab / sqrt(saa * sbb);
+    return sab / keel::sqrt(saa * sbb);
 }
 
 constexpr f64 kGl16X[8] = {
@@ -358,8 +358,8 @@ constexpr f64 kGl16W[8] = {
     0.1495959888165767320815, 0.1246289712555338720525, 0.0951585116824927848099,
     0.0622535239386478928628, 0.0271524594117540948518};
 
-inline f64 norm_phi(f64 z) noexcept { return kInvSqrt2Pi * exp(-0.5 * z * z); }
-inline f64 norm_cdf0(f64 z) noexcept { return 0.5 * erfc(-z * kInvSqrt2); }
+inline f64 norm_phi(f64 z) noexcept { return kInvSqrt2Pi * keel::exp(-0.5 * z * z); }
+inline f64 norm_cdf0(f64 z) noexcept { return 0.5 * keel::erfc(-z * kInvSqrt2); }
 
 f64 normal_range_cdf(f64 w, usize k) noexcept {
     if (w <= 0.0) {
@@ -372,7 +372,7 @@ f64 normal_range_cdf(f64 w, usize k) noexcept {
         if (diff <= 0.0) {
             return 0.0;
         }
-        return norm_phi(z) * pow(diff, km1);
+        return norm_phi(z) * keel::pow(diff, km1);
     };
     auto quad16 = [&](f64 a, f64 b) noexcept -> f64 {
         const f64 mid = 0.5 * (a + b);
@@ -449,7 +449,7 @@ Result<f64> robustfit(MatRef<f64> x, ArrayRef<f64> y, RobustWeight weight, f64 t
 
     Array<f64> adj(n, 0.0, scratch.allocator());
     for (usize i = 0; i < n; ++i) {
-        adj[i] = 1.0 / sqrt(1.0 - h[i]);
+        adj[i] = 1.0 / keel::sqrt(1.0 - h[i]);
     }
 
     f64 tiny_s = 1e-6 * sample_std_vec(y.slice(0, n));
@@ -489,7 +489,7 @@ Result<f64> robustfit(MatRef<f64> x, ArrayRef<f64> y, RobustWeight weight, f64 t
 
         bool changed = false;
         for (usize j = 0; j < p; ++j) {
-            if (abs(beta[j] - beta_prev[j]) > kSqrtEps * max(abs(beta[j]), abs(beta_prev[j]))) {
+            if (keel::abs(beta[j] - beta_prev[j]) > kSqrtEps * max(keel::abs(beta[j]), keel::abs(beta_prev[j]))) {
                 changed = true;
             }
         }
@@ -528,7 +528,7 @@ Error robustcov(MatRef<f64> x, MutMatRef<f64> out_sigma, MutArrayRef<f64> out_mu
     Array<f64> inv_c(scratch.allocator());
     mean_cov_subset(x.data(), n, d, keep.as_ref(), mu, cov, scratch.allocator());
 
-    const usize h = min<usize>(n, as<usize>(ceil(0.75 * as<f64>(n))));
+    const usize h = min<usize>(n, as<usize>(keel::ceil(0.75 * as<f64>(n))));
     Array<usize> prev_keep(scratch.allocator());
     Array<f64> diff(d, 0.0, scratch.allocator());
     Array<Pair<f64, usize>> pairs(n, Pair<f64, usize>{0.0, 0}, scratch.allocator());
@@ -727,7 +727,7 @@ Error canoncorr(MatRef<f64> x, MatRef<f64> y, MutMatRef<f64> out_a, MutMatRef<f6
                     s -= r_mat[j * r_rows + i] * out_mat[col * dim + j];
                 }
                 const f64 diag = r_mat[i * r_rows + i];
-                out_mat[col * dim + i] = (abs(diag) > 0.0) ? (s / diag) : 0.0;
+                out_mat[col * dim + i] = (keel::abs(diag) > 0.0) ? (s / diag) : 0.0;
             }
         }
     };
@@ -736,7 +736,7 @@ Error canoncorr(MatRef<f64> x, MatRef<f64> y, MutMatRef<f64> out_a, MutMatRef<f6
     solve_upper(ry.data(), n, v.data(), q, k, out_b.data());
     // Scale canonical coefficients by sqrt(n - 1) so canonical variates U = Xc*A, V = Yc*B
     // have unit sample variance (cov(U) = I, cov(V) = I), matching reference canoncorr.
-    const f64 scale = sqrt(as<f64>(n - 1));
+    const f64 scale = keel::sqrt(as<f64>(n - 1));
     for (usize i = 0; i < p * k; ++i) {
         out_a.data()[i] *= scale;
     }
@@ -768,16 +768,16 @@ f64 studentized_range_cdf(f64 q, usize k, f64 df) noexcept {
     }
 
     const f64 half_df = 0.5 * df;
-    const f64 log_const = 0.6931471805599453094172 + half_df * log(half_df) - lgamma(half_df);
+    const f64 log_const = 0.6931471805599453094172 + half_df * keel::log(half_df) - keel::lgamma(half_df);
     auto integrand = [&](f64 u) noexcept -> f64 {
         if (u <= 0.0) {
             return 0.0;
         }
-        const f64 lp = log_const + (df - 1.0) * log(u) - half_df * u * u;
+        const f64 lp = log_const + (df - 1.0) * keel::log(u) - half_df * u * u;
         if (lp < -700.0) {
             return 0.0;
         }
-        return exp(lp) * normal_range_cdf(q * u, k);
+        return keel::exp(lp) * normal_range_cdf(q * u, k);
     };
     auto quad16 = [&](f64 a, f64 b) noexcept -> f64 {
         if (b <= a) {
@@ -792,7 +792,7 @@ f64 studentized_range_cdf(f64 q, usize k, f64 df) noexcept {
         }
         return s * half;
     };
-    const f64 spread = 10.0 / sqrt(max(0.5, df));
+    const f64 spread = 10.0 / keel::sqrt(max(0.5, df));
     const f64 u_min = max(1e-7, 1.0 - spread);
     const f64 u_max = 1.0 + spread;
     f64 total = 0.0;
@@ -865,15 +865,15 @@ Error multcompare(ArrayRef<f64> means, ArrayRef<f64> counts, f64 s, f64 df, f64 
     for (usize i = 0; i < k; ++i) {
         for (usize j = i + 1; j < k; ++j) {
             const f64 diff = means[i] - means[j];
-            const f64 se = s * sqrt(1.0 / counts[i] + 1.0 / counts[j]);
+            const f64 se = s * keel::sqrt(1.0 / counts[i] + 1.0 / counts[j]);
             const f64 half_ci = t_crit * se;
             const f64 t_stat = (se > 0.0) ? (diff / se) : 0.0;
             f64 p_val = 1.0;
             if (ctype == McCorrection::TukeyKramer) {
-                const f64 q_stat = abs(t_stat) * sqrt(2.0);
+                const f64 q_stat = keel::abs(t_stat) * keel::sqrt(2.0);
                 p_val = min(1.0, max(0.0, 1.0 - studentized_range_cdf(q_stat, k, df)));
             } else {
-                const f64 f_val = t_cdf(abs(t_stat), df);
+                const f64 f_val = t_cdf(keel::abs(t_stat), df);
                 p_val = min(1.0, max(0.0, 2.0 * (1.0 - f_val)));
                 if (ctype == McCorrection::Bonferroni) {
                     p_val = min(1.0, p_val * as<f64>(n_pairs));

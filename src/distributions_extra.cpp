@@ -29,7 +29,7 @@ inline f64 log_choose(f64 a, f64 b) noexcept {
 
 inline bool hyge_params_ok(f64 m, f64 big_k, f64 n) noexcept {
     return is_finite(m) && is_finite(big_k) && is_finite(n) && m >= 0.0 && big_k >= 0.0 &&
-           n >= 0.0 && floor(m) == m && floor(big_k) == big_k && floor(n) == n && big_k <= m &&
+           n >= 0.0 && keel::floor(m) == m && keel::floor(big_k) == big_k && keel::floor(n) == n && big_k <= m &&
            n <= m;
 }
 
@@ -49,7 +49,7 @@ f64 besseli_scaled(f64 nu, f64 x) noexcept {
     if (x < 650.0) {
         const f64 iv = stem::specfun::besseli(nu, x);
         if (is_finite(iv)) {
-            return exp(-x) * iv;
+            return keel::exp(-x) * iv;
         }
     }
     // Hankel asymptotic expansion: exp(-x)*I_nu(x) ~ (1/sqrt(2*pi*x)) * sum (-1)^k a_k(nu) / x^k
@@ -59,16 +59,16 @@ f64 besseli_scaled(f64 nu, f64 x) noexcept {
     for (i32 k = 1; k <= 20; ++k) {
         const f64 odd = as<f64>(2 * k - 1);
         const f64 next_term = -term * (mu4 - odd * odd) / (8.0 * as<f64>(k) * x);
-        if (abs(next_term) > abs(term) && k > 2) {
+        if (keel::abs(next_term) > keel::abs(term) && k > 2) {
             break;
         }
         term = next_term;
         sum += term;
-        if (abs(term) <= 1e-16 * abs(sum)) {
+        if (keel::abs(term) <= 1e-16 * keel::abs(sum)) {
             break;
         }
     }
-    return sum / sqrt(2.0 * kPi * x);
+    return sum / keel::sqrt(2.0 * kPi * x);
 }
 
 } // namespace
@@ -90,13 +90,13 @@ f64 gp_pdf(f64 x, f64 k, f64 sigma, f64 theta) noexcept {
         return 0.0;
     }
     if (k == 0.0) {
-        return inv_s * exp(-z);
+        return inv_s * keel::exp(-z);
     }
     const f64 kz = k * z;
     if (kz <= -1.0) {
         return 0.0;
     }
-    return inv_s * exp((-1.0 / k - 1.0) * log1p(kz));
+    return inv_s * keel::exp((-1.0 / k - 1.0) * keel::log1p(kz));
 }
 
 f64 gp_cdf(f64 x, f64 k, f64 sigma, f64 theta) noexcept {
@@ -111,13 +111,13 @@ f64 gp_cdf(f64 x, f64 k, f64 sigma, f64 theta) noexcept {
         return 0.0;
     }
     if (k == 0.0) {
-        return -expm1(-z);
+        return -keel::expm1(-z);
     }
     const f64 kz = k * z;
     if (kz <= -1.0) {
         return (k > 0.0) ? 0.0 : 1.0;
     }
-    return -expm1(-log1p(kz) / k);
+    return -keel::expm1(-keel::log1p(kz) / k);
 }
 
 f64 gp_inv(f64 p, f64 k, f64 sigma, f64 theta) noexcept {
@@ -130,11 +130,11 @@ f64 gp_inv(f64 p, f64 k, f64 sigma, f64 theta) noexcept {
     if (p == 1.0) {
         return (k < 0.0) ? (theta - sigma / k) : pinf();
     }
-    const f64 ln1mp = log1p(-p);
+    const f64 ln1mp = keel::log1p(-p);
     if (k == 0.0) {
         return theta - sigma * ln1mp;
     }
-    return theta + sigma * expm1(-k * ln1mp) / k;
+    return theta + sigma * keel::expm1(-k * ln1mp) / k;
 }
 
 Moments gp_stat(f64 k, f64 sigma, f64 theta) noexcept {
@@ -168,7 +168,7 @@ f64 ev_pdf(f64 x, f64 mu, f64 sigma) noexcept {
     if (t > 709.0) {
         return 0.0;
     }
-    return inv_s * exp(t - exp(t));
+    return inv_s * keel::exp(t - keel::exp(t));
 }
 
 f64 ev_cdf(f64 x, f64 mu, f64 sigma) noexcept {
@@ -179,7 +179,7 @@ f64 ev_cdf(f64 x, f64 mu, f64 sigma) noexcept {
         return (x > 0.0) ? 1.0 : 0.0;
     }
     const f64 t = (x - mu) / sigma;
-    return -expm1(-exp(t));
+    return -keel::expm1(-keel::exp(t));
 }
 
 f64 ev_inv(f64 p, f64 mu, f64 sigma) noexcept {
@@ -192,7 +192,7 @@ f64 ev_inv(f64 p, f64 mu, f64 sigma) noexcept {
     if (p == 1.0) {
         return pinf();
     }
-    return mu + sigma * log(-log1p(-p));
+    return mu + sigma * keel::log(-keel::log1p(-p));
 }
 
 Moments ev_stat(f64 mu, f64 sigma) noexcept {
@@ -217,7 +217,7 @@ f64 rice_pdf(f64 x, f64 s, f64 sigma) noexcept {
     const f64 ss = s / sigma;
     const f64 diff = xs - ss;
     const f64 i0_scaled = besseli_scaled(0.0, xs * ss);
-    return (xs / sigma) * exp(-0.5 * diff * diff) * i0_scaled;
+    return (xs / sigma) * keel::exp(-0.5 * diff * diff) * i0_scaled;
 }
 
 f64 rice_cdf(f64 x, f64 s, f64 sigma) noexcept {
@@ -272,7 +272,7 @@ Moments rice_stat(f64 s, f64 sigma) noexcept {
         return {qnan(), qnan()};
     }
     if (s == 0.0) {
-        return {sigma * sqrt(kPi / 2.0), sigma * sigma * (2.0 - kPi / 2.0)};
+        return {sigma * keel::sqrt(kPi / 2.0), sigma * sigma * (2.0 - kPi / 2.0)};
     }
     const f64 ratio = s / sigma;
     const f64 sg2 = sigma * sigma;
@@ -288,7 +288,7 @@ Moments rice_stat(f64 s, f64 sigma) noexcept {
     const f64 i0e = besseli_scaled(0.0, half);
     const f64 i1e = besseli_scaled(1.0, half);
     const f64 lag = (1.0 - z) * i0e - z * i1e;
-    const f64 m = sigma * sqrt(kPi / 2.0) * lag;
+    const f64 m = sigma * keel::sqrt(kPi / 2.0) * lag;
     const f64 v = max(0.0, 2.0 * sg2 + s * s - m * m);
     return {m, v};
 }
@@ -312,18 +312,18 @@ f64 ncx2_pdf(f64 x, f64 k, f64 lambda) noexcept {
             return pinf();
         }
         if (k == 2.0) {
-            return 0.5 * exp(-0.5 * lambda);
+            return 0.5 * keel::exp(-0.5 * lambda);
         }
         return 0.0;
     }
     const f64 nu = 0.5 * (k - 2.0);
-    const f64 sq_x = sqrt(x);
-    const f64 sq_l = sqrt(lambda);
+    const f64 sq_x = keel::sqrt(x);
+    const f64 sq_l = keel::sqrt(lambda);
     const f64 arg = sq_l * sq_x;
     const f64 iv_scaled = besseli_scaled(nu, arg);
     const f64 diff = sq_x - sq_l;
-    const f64 log_pref = -0.5 * diff * diff + 0.25 * (k - 2.0) * (log(x) - log(lambda));
-    return 0.5 * exp(log_pref) * iv_scaled;
+    const f64 log_pref = -0.5 * diff * diff + 0.25 * (k - 2.0) * (keel::log(x) - keel::log(lambda));
+    return 0.5 * keel::exp(log_pref) * iv_scaled;
 }
 
 f64 ncx2_cdf(f64 x, f64 k, f64 lambda) noexcept {
@@ -344,10 +344,10 @@ f64 ncx2_cdf(f64 x, f64 k, f64 lambda) noexcept {
 
     // Start from the Poisson mode j0 = floor(lambda / 2) and sum both upward and downward
     // so exp(-lambda / 2) never underflows for large lambda.
-    const i64 j0 = as<i64>(floor(half_l));
+    const i64 j0 = as<i64>(keel::floor(half_l));
     const f64 dj0 = as<f64>(j0);
     const f64 p0 =
-        (j0 == 0) ? exp(-half_l) : exp(dj0 * log(half_l) - half_l - stem::specfun::gammaln(dj0 + 1.0));
+        (j0 == 0) ? keel::exp(-half_l) : keel::exp(dj0 * keel::log(half_l) - half_l - stem::specfun::gammaln(dj0 + 1.0));
 
     f64 sum = p0 * stem::specfun::gammainc(half_x, 0.5 * k + dj0);
 
@@ -399,7 +399,7 @@ f64 ncx2_inv(f64 p, f64 k, f64 lambda) noexcept {
     const f64 m = k + lambda;
     const f64 v = 2.0 * (k + 2.0 * lambda);
     f64 lo = 0.0;
-    f64 hi = m + 10.0 * sqrt(v) + 1.0;
+    f64 hi = m + 10.0 * keel::sqrt(v) + 1.0;
     for (i32 iter = 0; iter < 50; ++iter) {
         if (ncx2_cdf(hi, k, lambda) >= p) {
             break;
@@ -438,14 +438,14 @@ f64 naka_pdf(f64 x, f64 mu, f64 omega) noexcept {
     if (x < 0.0 || is_inf(x)) {
         return 0.0;
     }
-    const f64 log_c = log(2.0) + mu * log(mu / omega) - stem::specfun::gammaln(mu);
+    const f64 log_c = keel::log(2.0) + mu * keel::log(mu / omega) - stem::specfun::gammaln(mu);
     if (x == 0.0) {
         if (mu < 0.5) {
             return pinf();
         }
-        return (mu == 0.5) ? exp(log_c) : 0.0;
+        return (mu == 0.5) ? keel::exp(log_c) : 0.0;
     }
-    return exp(log_c + (2.0 * mu - 1.0) * log(x) - (mu / omega) * x * x);
+    return keel::exp(log_c + (2.0 * mu - 1.0) * keel::log(x) - (mu / omega) * x * x);
 }
 
 f64 naka_cdf(f64 x, f64 mu, f64 omega) noexcept {
@@ -472,7 +472,7 @@ f64 naka_inv(f64 p, f64 mu, f64 omega) noexcept {
         return pinf();
     }
     const f64 q = stem::specfun::gammaincinv(p, mu);
-    return sqrt((omega / mu) * q);
+    return keel::sqrt((omega / mu) * q);
 }
 
 Moments naka_stat(f64 mu, f64 omega) noexcept {
@@ -483,14 +483,14 @@ Moments naka_stat(f64 mu, f64 omega) noexcept {
         // Asymptotic expansion: (Gamma(mu+1/2)/Gamma(mu))^2 / mu = 1 - 1/(4*mu) + 1/(32*mu^2) + ...
         const f64 inv_m = 1.0 / mu;
         const f64 r_over_sqrtm = 1.0 - 0.125 * inv_m + (1.0 / 128.0) * inv_m * inv_m;
-        const f64 m = sqrt(omega) * r_over_sqrtm;
+        const f64 m = keel::sqrt(omega) * r_over_sqrtm;
         const f64 v = omega * (0.25 * inv_m - (1.0 / 32.0) * inv_m * inv_m);
         return {m, v};
     }
     const f64 log_r = stem::specfun::gammaln(mu + 0.5) - stem::specfun::gammaln(mu);
-    const f64 r = exp(log_r);
-    const f64 m = sqrt(omega / mu) * r;
-    const f64 v = omega * max(0.0, 1.0 - exp(2.0 * log_r - log(mu)));
+    const f64 r = keel::exp(log_r);
+    const f64 m = keel::sqrt(omega / mu) * r;
+    const f64 v = omega * max(0.0, 1.0 - keel::exp(2.0 * log_r - keel::log(mu)));
     return {m, v};
 }
 
@@ -502,13 +502,13 @@ f64 geo_pdf(f64 k, f64 p) noexcept {
     if (!(p > 0.0 && p <= 1.0) || is_nan(k)) {
         return qnan();
     }
-    if (k < 0.0 || !is_finite(k) || floor(k) != k) {
+    if (k < 0.0 || !is_finite(k) || keel::floor(k) != k) {
         return 0.0;
     }
     if (p == 1.0) {
         return (k == 0.0) ? 1.0 : 0.0;
     }
-    return exp(k * log1p(-p)) * p;
+    return keel::exp(k * keel::log1p(-p)) * p;
 }
 
 f64 geo_cdf(f64 k, f64 p) noexcept {
@@ -521,7 +521,7 @@ f64 geo_cdf(f64 k, f64 p) noexcept {
     if (p == 1.0 || is_inf(k)) {
         return 1.0;
     }
-    return -expm1((floor(k) + 1.0) * log1p(-p));
+    return -keel::expm1((keel::floor(k) + 1.0) * keel::log1p(-p));
 }
 
 f64 geo_inv(f64 q, f64 p) noexcept {
@@ -537,14 +537,14 @@ f64 geo_inv(f64 q, f64 p) noexcept {
     if (p == 1.0) {
         return 0.0;
     }
-    const f64 lp = log1p(-p);
-    const f64 v = log1p(-q) / lp - 1.0;
-    f64 k = ceil(v);
+    const f64 lp = keel::log1p(-p);
+    const f64 v = keel::log1p(-q) / lp - 1.0;
+    f64 k = keel::ceil(v);
     if (k < 0.0) {
         k = 0.0;
     }
     if (k > 0.0) {
-        const f64 cdf_prev = -expm1(k * lp);
+        const f64 cdf_prev = -keel::expm1(k * lp);
         const f64 tol = max(1e-13, q * 1e-13);
         if (cdf_prev >= q - tol) {
             k -= 1.0;
@@ -566,17 +566,17 @@ Moments geo_stat(f64 p) noexcept {
 // ============================================================================
 
 f64 unid_pdf(f64 k, f64 n) noexcept {
-    if (!(n >= 1.0) || !is_finite(n) || floor(n) != n) {
+    if (!(n >= 1.0) || !is_finite(n) || keel::floor(n) != n) {
         return qnan();
     }
-    if (k < 1.0 || k > n || !is_finite(k) || floor(k) != k) {
+    if (k < 1.0 || k > n || !is_finite(k) || keel::floor(k) != k) {
         return 0.0;
     }
     return 1.0 / n;
 }
 
 f64 unid_cdf(f64 k, f64 n) noexcept {
-    if (!(n >= 1.0) || !is_finite(n) || floor(n) != n || is_nan(k)) {
+    if (!(n >= 1.0) || !is_finite(n) || keel::floor(n) != n || is_nan(k)) {
         return qnan();
     }
     if (k < 1.0) {
@@ -585,14 +585,14 @@ f64 unid_cdf(f64 k, f64 n) noexcept {
     if (k >= n) {
         return 1.0;
     }
-    return floor(k) / n;
+    return keel::floor(k) / n;
 }
 
 f64 unid_inv(f64 p, f64 n) noexcept {
-    if (!(n >= 1.0) || !is_finite(n) || floor(n) != n || is_nan(p) || p <= 0.0 || p > 1.0) {
+    if (!(n >= 1.0) || !is_finite(n) || keel::floor(n) != n || is_nan(p) || p <= 0.0 || p > 1.0) {
         return qnan();
     }
-    const f64 r = ceil(p * n);
+    const f64 r = keel::ceil(p * n);
     if (r < 1.0) {
         return 1.0;
     }
@@ -600,7 +600,7 @@ f64 unid_inv(f64 p, f64 n) noexcept {
 }
 
 Moments unid_stat(f64 n) noexcept {
-    if (!(n >= 1.0) || !is_finite(n) || floor(n) != n) {
+    if (!(n >= 1.0) || !is_finite(n) || keel::floor(n) != n) {
         return {qnan(), qnan()};
     }
     return {0.5 * (n + 1.0), (n * n - 1.0) / 12.0};
@@ -614,14 +614,14 @@ f64 nbin_pdf(f64 k, f64 r, f64 p) noexcept {
     if (!(r > 0.0 && p > 0.0 && p <= 1.0) || is_nan(k)) {
         return qnan();
     }
-    if (k < 0.0 || !is_finite(k) || floor(k) != k) {
+    if (k < 0.0 || !is_finite(k) || keel::floor(k) != k) {
         return 0.0;
     }
     if (p == 1.0) {
         return (k == 0.0) ? 1.0 : 0.0;
     }
     const f64 lc = stem::specfun::gammaln(k + r) - stem::specfun::gammaln(k + 1.0) - stem::specfun::gammaln(r);
-    return exp(lc + r * log(p) + k * log1p(-p));
+    return keel::exp(lc + r * keel::log(p) + k * keel::log1p(-p));
 }
 
 f64 nbin_cdf(f64 k, f64 r, f64 p) noexcept {
@@ -634,7 +634,7 @@ f64 nbin_cdf(f64 k, f64 r, f64 p) noexcept {
     if (p == 1.0 || is_inf(k)) {
         return 1.0;
     }
-    return stem::specfun::betainc(p, r, floor(k) + 1.0);
+    return stem::specfun::betainc(p, r, keel::floor(k) + 1.0);
 }
 
 f64 nbin_inv(f64 q, f64 r, f64 p) noexcept {
@@ -658,9 +658,9 @@ f64 nbin_inv(f64 q, f64 r, f64 p) noexcept {
 
     // Bracket [lo, hi] via mean + std estimate, then exact integer binary search using nbin_cdf.
     const f64 mean_v = r * (1.0 - p) / p;
-    const f64 sd_v = sqrt(mean_v / p);
+    const f64 sd_v = keel::sqrt(mean_v / p);
     const f64 z = norm_inv(q, 0.0, 1.0);
-    f64 guess = floor(mean_v + sd_v * z);
+    f64 guess = keel::floor(mean_v + sd_v * z);
     if (guess < 1.0 || !is_finite(guess)) {
         guess = 1.0;
     }
@@ -668,7 +668,7 @@ f64 nbin_inv(f64 q, f64 r, f64 p) noexcept {
     f64 lo = 0.0;
     f64 hi = guess;
     if (nbin_cdf(hi, r, p) >= target) {
-        f64 step = max(1.0, floor(sd_v));
+        f64 step = max(1.0, keel::floor(sd_v));
         lo = max(0.0, hi - step);
         while (lo > 0.0 && nbin_cdf(lo, r, p) >= target) {
             hi = lo;
@@ -677,7 +677,7 @@ f64 nbin_inv(f64 q, f64 r, f64 p) noexcept {
         }
     } else {
         lo = hi;
-        f64 step = max(1.0, floor(sd_v));
+        f64 step = max(1.0, keel::floor(sd_v));
         hi = lo + step;
         while (nbin_cdf(hi, r, p) < target && hi < 1e15) {
             lo = hi;
@@ -690,7 +690,7 @@ f64 nbin_inv(f64 q, f64 r, f64 p) noexcept {
     }
 
     for (i32 it = 0; it < 64 && hi - lo > 1.0; ++it) {
-        const f64 mid = floor(lo + 0.5 * (hi - lo));
+        const f64 mid = keel::floor(lo + 0.5 * (hi - lo));
         if (mid <= lo || mid >= hi) {
             break;
         }
@@ -721,10 +721,10 @@ f64 hyge_pdf(f64 k, f64 m, f64 big_k, f64 n) noexcept {
     }
     const f64 k_min = max(0.0, n - (m - big_k));
     const f64 k_max = min(n, big_k);
-    if (k < k_min || k > k_max || !is_finite(k) || floor(k) != k) {
+    if (k < k_min || k > k_max || !is_finite(k) || keel::floor(k) != k) {
         return 0.0;
     }
-    return exp(log_choose(big_k, k) + log_choose(m - big_k, n - k) - log_choose(m, n));
+    return keel::exp(log_choose(big_k, k) + log_choose(m - big_k, n - k) - log_choose(m, n));
 }
 
 f64 hyge_cdf(f64 k, f64 m, f64 big_k, f64 n) noexcept {
@@ -742,8 +742,8 @@ f64 hyge_cdf(f64 k, f64 m, f64 big_k, f64 n) noexcept {
     if (k < k_min) {
         return 0.0;
     }
-    const f64 kf = floor(k);
-    const f64 mode = floor((n + 1.0) * (big_k + 1.0) / (m + 2.0));
+    const f64 kf = keel::floor(k);
+    const f64 mode = keel::floor((n + 1.0) * (big_k + 1.0) / (m + 2.0));
     // Sum from kf downward (when kf <= mode) or complement from kf+1 upward (when kf > mode).
     // Because terms decrease away from the mode, this never suffers k_min underflow!
     if (kf <= mode) {
@@ -795,7 +795,7 @@ f64 hyge_inv(f64 q, f64 m, f64 big_k, f64 n) noexcept {
     f64 lo = k_min;
     f64 hi = k_max;
     for (i32 it = 0; it < 64 && hi - lo > 1.0; ++it) {
-        const f64 mid = floor(lo + 0.5 * (hi - lo));
+        const f64 mid = keel::floor(lo + 0.5 * (hi - lo));
         if (mid <= lo || mid >= hi) {
             break;
         }
