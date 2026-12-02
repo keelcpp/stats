@@ -9,7 +9,26 @@
 #include "keel/ref.h"
 #include "keel/result.h"
 
-namespace keel::stats {
+namespace stem::stats {
+
+using keel::Allocator;
+using keel::Array;
+using keel::ArrayRef;
+using keel::Error;
+using keel::ErrorCode;
+using keel::f64;
+using keel::i32;
+using keel::i64;
+using keel::Limits;
+using keel::MatRef;
+using keel::MutArrayRef;
+using keel::MutMatRef;
+using keel::MutStridedVecRef;
+using keel::Result;
+using keel::StridedVecRef;
+using keel::u64;
+using keel::u8;
+using keel::usize;
 
 struct Moments {
     f64 mean = 0.0;
@@ -1067,4 +1086,4 @@ struct OutlierBounds {
     return kmeans_lloyd(x, 100, centroids, out_idx, out_sumd, alloc);
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

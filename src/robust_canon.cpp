@@ -1,4 +1,4 @@
-// keelcpp/stats/src/robust_canon.cpp
+// stemcpp/stats/src/robust_canon.cpp
 // Pure zero-STL implementations of:
 //   robustfit (IRLS + DuMouchel-O'Brien leverage adjustment),
 //   robustcov (FAST-MCD-lite + Pison-Van Aelst-Willems consistency scaling),
@@ -6,7 +6,7 @@
 //   canoncorr (QR + SVD canonical correlation analysis),
 //   studentized_range_cdf / studentized_range_inv / multcompare.
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
@@ -14,7 +14,9 @@
 #include "keel/linalg.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -889,4 +891,4 @@ Error multcompare(ArrayRef<f64> means, ArrayRef<f64> counts, f64 s, f64 df, f64 
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

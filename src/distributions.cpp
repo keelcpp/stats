@@ -1,8 +1,10 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
-#include "keel/specfun.h"
+#include "stem/specfun.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -31,14 +33,14 @@ f64 norm_pdf(f64 x, f64 mu, f64 sigma) noexcept {
 f64 norm_cdf(f64 x, f64 mu, f64 sigma) noexcept {
     if (!(sigma > 0.0) || is_nan(x) || is_nan(mu)) return qnan();
     if (is_inf(x) && is_finite(mu)) return (x > 0.0) ? 1.0 : 0.0;
-    return 0.5 * specfun::erfc(-(x - mu) / (sigma * kSqrt2));
+    return 0.5 * stem::specfun::erfc(-(x - mu) / (sigma * kSqrt2));
 }
 
 f64 norm_inv(f64 p, f64 mu, f64 sigma) noexcept {
     if (!(sigma > 0.0) || is_nan(mu) || is_nan(p) || p < 0.0 || p > 1.0) return qnan();
     if (p == 0.0) return -pinf();
     if (p == 1.0) return pinf();
-    return mu + sigma * kSqrt2 * specfun::erfinv(2.0 * p - 1.0);
+    return mu + sigma * kSqrt2 * stem::specfun::erfinv(2.0 * p - 1.0);
 }
 
 Moments norm_stat(f64 mu, f64 sigma) noexcept {
@@ -62,7 +64,7 @@ f64 t_pdf(f64 x, f64 nu) noexcept {
         log_norm = -kHalfLog2Pi - 0.25 * inv_nu + (1.0 / 24.0) * inv_nu * inv_nu * inv_nu;
     } else {
         log_norm =
-            specfun::gammaln(0.5 * (nu + 1.0)) - specfun::gammaln(0.5 * nu) - 0.5 * log(nu * kPi);
+            stem::specfun::gammaln(0.5 * (nu + 1.0)) - stem::specfun::gammaln(0.5 * nu) - 0.5 * log(nu * kPi);
     }
     const f64 exponent = -0.5 * (nu + 1.0);
     const f64 r = x / sqrt(nu);
@@ -75,7 +77,7 @@ f64 t_cdf(f64 x, f64 nu) noexcept {
     if (is_inf(x)) return (x > 0.0) ? 1.0 : 0.0;
     const f64 r = x / sqrt(nu);
     const f64 z = 1.0 / (1.0 + r * r);
-    const f64 iz = specfun::betainc(z, 0.5 * nu, 0.5);
+    const f64 iz = stem::specfun::betainc(z, 0.5 * nu, 0.5);
     return (x >= 0.0) ? (1.0 - 0.5 * iz) : (0.5 * iz);
 }
 
@@ -85,7 +87,7 @@ f64 t_inv(f64 p, f64 nu) noexcept {
     if (p == 1.0) return pinf();
     if (is_inf(nu)) return norm_inv(p, 0.0, 1.0);
     const f64 q = (p >= 0.5) ? (2.0 * (1.0 - p)) : (2.0 * p);
-    const f64 z = specfun::betaincinv(q, 0.5 * nu, 0.5);
+    const f64 z = stem::specfun::betaincinv(q, 0.5 * nu, 0.5);
     if (z <= 0.0) return (p >= 0.5) ? pinf() : -pinf();
     const f64 mag = sqrt(nu * (1.0 / z - 1.0));
     return (p >= 0.5) ? mag : -mag;
@@ -111,7 +113,7 @@ f64 chi2_pdf(f64 x, f64 k) noexcept {
         return (k > 2.0) ? 0.0 : pinf();
     }
     const f64 half_k = 0.5 * k;
-    const f64 log_norm = -half_k * log(2.0) - specfun::gammaln(half_k);
+    const f64 log_norm = -half_k * log(2.0) - stem::specfun::gammaln(half_k);
     return exp(log_norm + (half_k - 1.0) * log(x) - 0.5 * x);
 }
 
@@ -120,13 +122,13 @@ f64 chi2_cdf(f64 x, f64 k) noexcept {
     if (k == 0.0) return (x >= 0.0) ? 1.0 : 0.0;
     if (x <= 0.0) return 0.0;
     if (is_inf(x)) return 1.0;
-    return specfun::gammainc(0.5 * x, 0.5 * k);
+    return stem::specfun::gammainc(0.5 * x, 0.5 * k);
 }
 
 f64 chi2_inv(f64 p, f64 k) noexcept {
     if (is_nan(k) || k < 0.0 || is_nan(p) || p < 0.0 || p > 1.0) return qnan();
     if (k == 0.0) return 0.0;
-    return 2.0 * specfun::gammaincinv(p, 0.5 * k);
+    return 2.0 * stem::specfun::gammaincinv(p, 0.5 * k);
 }
 
 Moments chi2_stat(f64 k) noexcept {
@@ -148,7 +150,7 @@ f64 f_pdf(f64 x, f64 v1, f64 v2) noexcept {
     }
     const f64 a = 0.5 * v1;
     const f64 b = 0.5 * v2;
-    const f64 lb = specfun::betaln(a, b);
+    const f64 lb = stem::specfun::betaln(a, b);
     const f64 lv1 = log(v1);
     const f64 lv2 = log(v2);
     const f64 lp = a * lv1 + b * lv2 + (a - 1.0) * log(x) - (a + b) * log(v2 + v1 * x) - lb;
@@ -160,14 +162,14 @@ f64 f_cdf(f64 x, f64 v1, f64 v2) noexcept {
     if (x <= 0.0) return 0.0;
     if (is_inf(x)) return 1.0;
     const f64 z = (v1 * x) / (v1 * x + v2);
-    return specfun::betainc(z, 0.5 * v1, 0.5 * v2);
+    return stem::specfun::betainc(z, 0.5 * v1, 0.5 * v2);
 }
 
 f64 f_inv(f64 p, f64 v1, f64 v2) noexcept {
     if (!(v1 > 0.0) || !(v2 > 0.0) || is_nan(p) || p < 0.0 || p > 1.0) return qnan();
     if (p == 0.0) return 0.0;
     if (p == 1.0) return pinf();
-    const f64 z = specfun::betaincinv(p, 0.5 * v1, 0.5 * v2);
+    const f64 z = stem::specfun::betaincinv(p, 0.5 * v1, 0.5 * v2);
     if (z <= 0.0) return 0.0;
     if (z >= 1.0) return pinf();
     return (v2 / v1) * z / (1.0 - z);
@@ -194,7 +196,7 @@ f64 gam_pdf(f64 x, f64 a, f64 b) noexcept {
     if (a == 0.0) return (x == 0.0) ? pinf() : 0.0;
     if (x < 0.0 || is_inf(x)) return 0.0;
     const f64 log_b = log(b);
-    const f64 lga = specfun::gammaln(a);
+    const f64 lga = stem::specfun::gammaln(a);
     if (x == 0.0) {
         if (a < 1.0) return pinf();
         if (a > 1.0) return 0.0;
@@ -208,13 +210,13 @@ f64 gam_cdf(f64 x, f64 a, f64 b) noexcept {
     if (a == 0.0) return (x >= 0.0) ? 1.0 : 0.0;
     if (x <= 0.0) return 0.0;
     if (is_inf(x)) return 1.0;
-    return specfun::gammainc(x / b, a);
+    return stem::specfun::gammainc(x / b, a);
 }
 
 f64 gam_inv(f64 p, f64 a, f64 b) noexcept {
     if (is_nan(a) || a < 0.0 || !(b > 0.0) || is_nan(p) || p < 0.0 || p > 1.0) return qnan();
     if (a == 0.0) return 0.0;
-    return b * specfun::gammaincinv(p, a);
+    return b * stem::specfun::gammaincinv(p, a);
 }
 
 Moments gam_stat(f64 a, f64 b) noexcept {
@@ -229,7 +231,7 @@ Moments gam_stat(f64 a, f64 b) noexcept {
 f64 beta_pdf(f64 x, f64 a, f64 b) noexcept {
     if (!(a > 0.0) || !(b > 0.0) || is_nan(x)) return qnan();
     if (x < 0.0 || x > 1.0) return 0.0;
-    const f64 lb = specfun::betaln(a, b);
+    const f64 lb = stem::specfun::betaln(a, b);
     if (x == 0.0) {
         if (a == 1.0) return exp(-lb);
         return (a > 1.0) ? 0.0 : pinf();
@@ -245,12 +247,12 @@ f64 beta_cdf(f64 x, f64 a, f64 b) noexcept {
     if (!(a > 0.0) || !(b > 0.0) || is_nan(x)) return qnan();
     if (x <= 0.0) return 0.0;
     if (x >= 1.0) return 1.0;
-    return specfun::betainc(x, a, b);
+    return stem::specfun::betainc(x, a, b);
 }
 
 f64 beta_inv(f64 p, f64 a, f64 b) noexcept {
     if (!(a > 0.0) || !(b > 0.0) || is_nan(p) || p < 0.0 || p > 1.0) return qnan();
-    return specfun::betaincinv(p, a, b);
+    return stem::specfun::betaincinv(p, a, b);
 }
 
 Moments beta_stat(f64 a, f64 b) noexcept {
@@ -324,8 +326,8 @@ f64 wbl_inv(f64 p, f64 a, f64 b) noexcept {
 
 Moments wbl_stat(f64 a, f64 b) noexcept {
     if (!(a > 0.0) || !(b > 0.0)) return {qnan(), qnan()};
-    const f64 g1 = specfun::gamma(1.0 + 1.0 / b);
-    const f64 g2 = specfun::gamma(1.0 + 2.0 / b);
+    const f64 g1 = stem::specfun::gamma(1.0 + 1.0 / b);
+    const f64 g2 = stem::specfun::gamma(1.0 + 2.0 / b);
     return {a * g1, a * a * (g2 - g1 * g1)};
 }
 
@@ -462,10 +464,10 @@ Moments gev_stat(f64 k, f64 sigma, f64 mu) noexcept {
     if (!(sigma > 0.0) || is_nan(k) || is_nan(mu)) return {qnan(), qnan()};
     if (k == 0.0) return {mu + sigma * kEulerGamma, sigma * sigma * kPi2Over6};
     if (!(k < 1.0)) return {pinf(), pinf()};
-    const f64 g1 = specfun::gamma(1.0 - k);
+    const f64 g1 = stem::specfun::gamma(1.0 - k);
     const f64 m = mu + sigma * (g1 - 1.0) / k;
     if (!(k < 0.5)) return {m, pinf()};
-    const f64 g2 = specfun::gamma(1.0 - 2.0 * k);
+    const f64 g2 = stem::specfun::gamma(1.0 - 2.0 * k);
     return {m, (sigma * sigma / (k * k)) * (g2 - g1 * g1)};
 }
 
@@ -477,7 +479,7 @@ f64 poiss_pdf(f64 k, f64 lambda) noexcept {
     if (is_nan(lambda) || lambda < 0.0 || is_nan(k)) return qnan();
     if (k < 0.0 || !is_finite(k) || floor(k) != k) return 0.0;
     if (lambda == 0.0) return (k == 0.0) ? 1.0 : 0.0;
-    return exp(k * log(lambda) - lambda - specfun::gammaln(k + 1.0));
+    return exp(k * log(lambda) - lambda - stem::specfun::gammaln(k + 1.0));
 }
 
 f64 poiss_cdf(f64 k, f64 lambda) noexcept {
@@ -485,7 +487,7 @@ f64 poiss_cdf(f64 k, f64 lambda) noexcept {
     if (k < 0.0) return 0.0;
     if (lambda == 0.0) return 1.0;
     if (is_inf(k)) return 1.0;
-    return specfun::gammainc_upper(lambda, floor(k) + 1.0);
+    return stem::specfun::gammainc_upper(lambda, floor(k) + 1.0);
 }
 
 f64 poiss_inv(f64 p, f64 lambda) noexcept {
@@ -559,7 +561,7 @@ f64 bino_pdf(f64 k, f64 n, f64 p) noexcept {
     if (p == 0.0) return (k == 0.0) ? 1.0 : 0.0;
     if (p == 1.0) return (k == n) ? 1.0 : 0.0;
     const f64 lc =
-        specfun::gammaln(n + 1.0) - specfun::gammaln(k + 1.0) - specfun::gammaln(n - k + 1.0);
+        stem::specfun::gammaln(n + 1.0) - stem::specfun::gammaln(k + 1.0) - stem::specfun::gammaln(n - k + 1.0);
     return exp(lc + k * log(p) + (n - k) * log1p(-p));
 }
 
@@ -573,7 +575,7 @@ f64 bino_cdf(f64 k, f64 n, f64 p) noexcept {
     if (p == 0.0) return 1.0;
     if (p == 1.0) return 0.0;
     const f64 kf = floor(k);
-    return specfun::betainc(1.0 - p, n - kf, kf + 1.0);
+    return stem::specfun::betainc(1.0 - p, n - kf, kf + 1.0);
 }
 
 f64 bino_inv(f64 q, f64 n, f64 p) noexcept {
@@ -613,4 +615,4 @@ Moments bino_stat(f64 n, f64 p) noexcept {
     return {n * p, n * p * (1.0 - p)};
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

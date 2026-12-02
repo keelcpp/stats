@@ -1,14 +1,16 @@
-// keelcpp/stats/src/fit_extra.cpp
+// stemcpp/stats/src/fit_extra.cpp
 // Pure zero-STL closed-form/censored MLE fitters & negative log-likelihoods:
 //   normfit, expfit, poissfit, unifit, binofit_scalar, raylfit,
 //   normlike, explike, lognlike, gamlike, betalike, wbllike, evlike, gevlike, gplike.
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/math.h"
-#include "keel/specfun.h"
+#include "stem/specfun.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -22,20 +24,20 @@ inline f64 pinf() noexcept { return Limits<f64>::infinity(); }
 // Uses erfcx(a / sqrt(2)) for a >= 0 so extreme right tails never underflow to 0/0.
 inline f64 inv_mills(f64 a) noexcept {
     if (a >= 0.0) {
-        const f64 ex = specfun::erfcx(a * kInvSqrt2);
+        const f64 ex = stem::specfun::erfcx(a * kInvSqrt2);
         return (ex > 0.0) ? (kSqrt2OverPi / ex) : (a + 1.0 / a);
     }
     const f64 pdf = kInvSqrt2Pi * exp(-0.5 * a * a);
-    const f64 surv = 0.5 * specfun::erfc(a * kInvSqrt2);
+    const f64 surv = 0.5 * stem::specfun::erfc(a * kInvSqrt2);
     return (surv > 0.0) ? (pdf / surv) : 0.0;
 }
 
 // -log(Phi(-z)) = -log(0.5 * erfc(z / sqrt(2))) without underflow in the right tail.
 inline f64 neg_log_norm_surv(f64 z) noexcept {
     if (z <= 0.0) {
-        return -log(0.5 * specfun::erfc(z * kInvSqrt2));
+        return -log(0.5 * stem::specfun::erfc(z * kInvSqrt2));
     }
-    const f64 ex = specfun::erfcx(z * kInvSqrt2);
+    const f64 ex = stem::specfun::erfcx(z * kInvSqrt2);
     return 0.5 * z * z - log(0.5 * ex);
 }
 
@@ -611,7 +613,7 @@ f64 gamlike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
         sx += x[i];
     }
     const f64 nd = as<f64>(n);
-    return -(a - 1.0) * sum_log_x + sx / b + nd * a * log(b) + nd * specfun::gammaln(a);
+    return -(a - 1.0) * sum_log_x + sx / b + nd * a * log(b) + nd * stem::specfun::gammaln(a);
 }
 
 f64 betalike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
@@ -631,7 +633,7 @@ f64 betalike(f64 a, f64 b, ArrayRef<f64> x) noexcept {
         sum_log += log(x[i]);
         sum_log1m += log1p(-x[i]);
     }
-    const f64 log_beta = specfun::betaln(a, b);
+    const f64 log_beta = stem::specfun::betaln(a, b);
     return -(a - 1.0) * sum_log - (b - 1.0) * sum_log1m + as<f64>(n) * log_beta;
 }
 
@@ -783,4 +785,4 @@ f64 gplike(f64 k, f64 sigma, ArrayRef<f64> x) noexcept {
     return as<f64>(n) * log(sigma) + (1.0 / k + 1.0) * slog_t;
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

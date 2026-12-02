@@ -1,11 +1,13 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -336,4 +338,4 @@ Result<FriedmanResult> friedman(MatRef<f64> x, i32 reps, Allocator* alloc) {
     return out;
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

@@ -1,10 +1,10 @@
-# keel::stats
+# stem::stats
 
-Zero-STL C++20 probability distributions and descriptive statistics library built on [`keel`](https://github.com/keelcpp/keel) and [`keel::specfun`](https://github.com/keelcpp/specfun).
+Zero-STL C++20 probability distributions and descriptive statistics library built on [`keel`](https://github.com/keelcpp/keel) and [`stem::specfun`](https://github.com/stemcpp/specfun).
 
 ## Features
 
-- **14 univariate probability distributions** (PDF, CDF, inverse CDF / quantile, analytical mean & variance):
+- **14+ univariate probability distributions** (PDF, CDF, inverse CDF / quantile, analytical mean & variance):
   - Continuous: Normal (`norm_*`), Student's t (`t_*`), Chi-squared (`chi2_*`), Fisher F (`f_*`), Gamma (`gam_*`), Beta (`beta_*`), Exponential (`exp_*`), Weibull (`wbl_*`), Lognormal (`logn_*`), Uniform (`unif_*`), Rayleigh (`rayl_*`), Generalized Extreme Value (`gev_*`)
   - Discrete: Poisson (`poiss_*`), Binomial (`bino_*`)
 - **Descriptive statistics**: `mean`, `var`, `stddev`, `skewness`, `kurtosis`, `median`, `quantile`, `iqr`, `cov`, `corrcoef`, `zscore`
@@ -19,4 +19,12 @@ Zero-STL C++20 probability distributions and descriptive statistics library buil
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
+```
+
+`-fno-exceptions -fno-rtti` build:
+
+```bash
+cmake -S . -B build-noeh -DCMAKE_BUILD_TYPE=Release -DSTEM_STATS_NO_EXCEPTIONS_RTTI=ON
+cmake --build build-noeh -j
+ctest --test-dir build-noeh --output-on-failure
 ```

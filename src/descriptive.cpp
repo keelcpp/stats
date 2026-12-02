@@ -1,8 +1,10 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/arena.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -223,4 +225,4 @@ Error zscore(ArrayRef<f64> x, bool population, MutArrayRef<f64> out) noexcept {
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

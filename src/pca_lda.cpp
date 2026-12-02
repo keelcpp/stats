@@ -1,11 +1,13 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/linalg.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -527,4 +529,4 @@ Error nearcorr(MatRef<f64> a, MatRef<f64> w_scale, f64 tol, i64 max_iter, MutMat
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

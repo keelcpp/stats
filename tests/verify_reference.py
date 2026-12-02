@@ -1,10 +1,11 @@
-"""Differential verification of keel::stats against SciPy/NumPy AND MATLAB R2025b."""
+"""Differential verification of stem::stats against SciPy/NumPy AND MATLAB R2025b."""
 
 import math
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import numpy as np
 from scipy import stats as sp_stats
 from scipy.spatial.distance import pdist as sp_pdist
@@ -30,6 +31,11 @@ def parse_kv(text: str) -> dict[str, list[float]]:
 
 
 def find_exe() -> str:
+    if len(sys.argv) > 1:
+        arg = os.path.abspath(sys.argv[1])
+        if os.path.isfile(arg):
+            return arg
+        raise FileNotFoundError(f"Specified test_stats binary not found: {arg}")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     candidates = [
         os.path.join(root, "build", "Release", "test_stats.exe"),
@@ -585,14 +591,20 @@ fprintf('MATLAB_DONE=1\n');
 """
 
 
-def run_matlab() -> dict[str, list[float]]:
+def run_matlab() -> dict[str, list[float]] | None:
     if shutil.which("matlab") is None:
-        raise RuntimeError("matlab executable not found in PATH")
-    proc = subprocess.run(
-        ["matlab", "-batch", MATLAB_SCRIPT],
-        capture_output=True,
-        text=True,
-    )
+        print("[MATLAB] SKIP: matlab executable not found in PATH")
+        return None
+    with tempfile.TemporaryDirectory() as tmpdir:
+        mfile = os.path.join(tmpdir, "run_stats_ref.m")
+        with open(mfile, "w", encoding="utf-8") as f:
+            f.write(MATLAB_SCRIPT)
+        proc = subprocess.run(
+            ["matlab", "-batch", "run_stats_ref"],
+            cwd=tmpdir,
+            capture_output=True,
+            text=True,
+        )
     kv = parse_kv(proc.stdout)
     # Windows MATLAB R2025b can hit a shutdown crash after emitting all stdout.
     if kv.get("MATLAB_DONE") != [1.0]:
@@ -656,38 +668,40 @@ def main() -> int:
     sp_pass, sp_fail = compare_suite("SciPy/NumPy", keel_kv, sp_ref)
 
     ml_raw = run_matlab()
-    ml_tols: dict[str, float] = {
-        "DIST_RICE": 1e-8,
-        "DIST_NCX2": 1e-8,
-        "BIVNORM_CDF": 1e-8,
-        "COP_GAUSS_CDF": 1e-7,
-        "KSTEST1": 1e-6,
-        "KSTEST2": 1e-6,
-        "DWTEST_EX": 1e-5,
-        "DWTEST_AP": 1e-6,
-        "GLMFIT_BIN_BETA": 1e-6,
-        "GLMFIT_BIN_DEV": 1e-6,
-        "GLMFIT_POI_BETA": 1e-6,
-        "GLMFIT_POI_DEV": 1e-6,
-        "NEARCORR": 1e-6,
-        "FIT_GAM": 1e-5,
-        "FIT_WBL": 1e-5,
-        "FIT_BETA": 1e-5,
-        "FIT_NBIN": 1e-5,
-        "FIT_EV": 1e-5,
-        "FIT_GP": 1e-4,
-        "FIT_GEV": 1e-4,
-        "ROBUSTFIT_BISQ": 1e-3,
-        "CANONCORR_A": 1e-8,
-        "CANONCORR_R": 1e-10,
-    }
-    ml_ref = {k: (v, ml_tols.get(k, 1e-10)) for k, v in ml_raw.items()}
-    ml_pass, ml_fail = compare_suite(
-        "MATLAB R2025b",
-        keel_kv,
-        ml_ref,
-        abs_keys={"CANONCORR_A"},
-    )
+    ml_pass, ml_fail = 0, 0
+    if ml_raw is not None:
+        ml_tols: dict[str, float] = {
+            "DIST_RICE": 1e-8,
+            "DIST_NCX2": 1e-8,
+            "BIVNORM_CDF": 1e-8,
+            "COP_GAUSS_CDF": 1e-7,
+            "KSTEST1": 1e-6,
+            "KSTEST2": 1e-6,
+            "DWTEST_EX": 1e-5,
+            "DWTEST_AP": 1e-6,
+            "GLMFIT_BIN_BETA": 1e-6,
+            "GLMFIT_BIN_DEV": 1e-6,
+            "GLMFIT_POI_BETA": 1e-6,
+            "GLMFIT_POI_DEV": 1e-6,
+            "NEARCORR": 1e-6,
+            "FIT_GAM": 1e-5,
+            "FIT_WBL": 1e-5,
+            "FIT_BETA": 1e-5,
+            "FIT_NBIN": 1e-5,
+            "FIT_EV": 1e-5,
+            "FIT_GP": 1e-4,
+            "FIT_GEV": 1e-4,
+            "ROBUSTFIT_BISQ": 1e-3,
+            "CANONCORR_A": 1e-8,
+            "CANONCORR_R": 1e-10,
+        }
+        ml_ref = {k: (v, ml_tols.get(k, 1e-10)) for k, v in ml_raw.items()}
+        ml_pass, ml_fail = compare_suite(
+            "MATLAB R2025b",
+            keel_kv,
+            ml_ref,
+            abs_keys={"CANONCORR_A"},
+        )
 
     total_pass = sp_pass + ml_pass
     total_fail = sp_fail + ml_fail

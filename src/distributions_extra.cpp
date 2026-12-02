@@ -1,14 +1,16 @@
-// keelcpp/stats/src/distributions_extra.cpp
+// stemcpp/stats/src/distributions_extra.cpp
 // Pure zero-STL scalar PDF/PMF, CDF, ICDF, and Moments for:
 //   GP, EV (Gumbel-min), Rician, Noncentral Chi-squared, Nakagami,
 //   Geometric, Discrete Uniform, Negative Binomial, Hypergeometric.
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/math.h"
-#include "keel/specfun.h"
+#include "stem/specfun.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -22,7 +24,7 @@ inline f64 log_choose(f64 a, f64 b) noexcept {
     if (b < 0.0 || b > a) {
         return -pinf();
     }
-    return specfun::gammaln(a + 1.0) - specfun::gammaln(b + 1.0) - specfun::gammaln(a - b + 1.0);
+    return stem::specfun::gammaln(a + 1.0) - stem::specfun::gammaln(b + 1.0) - stem::specfun::gammaln(a - b + 1.0);
 }
 
 inline bool hyge_params_ok(f64 m, f64 big_k, f64 n) noexcept {
@@ -45,7 +47,7 @@ f64 besseli_scaled(f64 nu, f64 x) noexcept {
         return 0.0;
     }
     if (x < 650.0) {
-        const f64 iv = specfun::besseli(nu, x);
+        const f64 iv = stem::specfun::besseli(nu, x);
         if (is_finite(iv)) {
             return exp(-x) * iv;
         }
@@ -228,7 +230,7 @@ f64 rice_cdf(f64 x, f64 s, f64 sigma) noexcept {
     if (is_inf(x)) {
         return 1.0;
     }
-    return 1.0 - specfun::marcumq(s / sigma, x / sigma, 1);
+    return 1.0 - stem::specfun::marcumq(s / sigma, x / sigma, 1);
 }
 
 f64 rice_inv(f64 p, f64 s, f64 sigma) noexcept {
@@ -245,7 +247,7 @@ f64 rice_inv(f64 p, f64 s, f64 sigma) noexcept {
     f64 lo = 0.0;
     f64 hi = s + 8.0 * sigma;
     for (i32 iter = 0; iter < 50; ++iter) {
-        if (1.0 - specfun::marcumq(a, hi / sigma, 1) >= p) {
+        if (1.0 - stem::specfun::marcumq(a, hi / sigma, 1) >= p) {
             break;
         }
         hi *= 2.0;
@@ -255,7 +257,7 @@ f64 rice_inv(f64 p, f64 s, f64 sigma) noexcept {
         if (mid == lo || mid == hi) {
             return mid;
         }
-        const f64 fval = 1.0 - specfun::marcumq(a, mid / sigma, 1);
+        const f64 fval = 1.0 - stem::specfun::marcumq(a, mid / sigma, 1);
         if (fval < p) {
             lo = mid;
         } else {
@@ -335,7 +337,7 @@ f64 ncx2_cdf(f64 x, f64 k, f64 lambda) noexcept {
         return 1.0;
     }
     if (lambda == 0.0) {
-        return specfun::gammainc(0.5 * x, 0.5 * k);
+        return stem::specfun::gammainc(0.5 * x, 0.5 * k);
     }
     const f64 half_l = 0.5 * lambda;
     const f64 half_x = 0.5 * x;
@@ -345,9 +347,9 @@ f64 ncx2_cdf(f64 x, f64 k, f64 lambda) noexcept {
     const i64 j0 = as<i64>(floor(half_l));
     const f64 dj0 = as<f64>(j0);
     const f64 p0 =
-        (j0 == 0) ? exp(-half_l) : exp(dj0 * log(half_l) - half_l - specfun::gammaln(dj0 + 1.0));
+        (j0 == 0) ? exp(-half_l) : exp(dj0 * log(half_l) - half_l - stem::specfun::gammaln(dj0 + 1.0));
 
-    f64 sum = p0 * specfun::gammainc(half_x, 0.5 * k + dj0);
+    f64 sum = p0 * stem::specfun::gammainc(half_x, 0.5 * k + dj0);
 
     // Upward summation from j0 + 1.
     f64 pj = p0;
@@ -357,7 +359,7 @@ f64 ncx2_cdf(f64 x, f64 k, f64 lambda) noexcept {
         if (pj == 0.0) {
             break;
         }
-        const f64 contrib = pj * specfun::gammainc(half_x, 0.5 * k + as<f64>(j));
+        const f64 contrib = pj * stem::specfun::gammainc(half_x, 0.5 * k + as<f64>(j));
         sum += contrib;
         if (step > 5 && contrib < 1e-16 * (sum + 1e-300)) {
             break;
@@ -371,7 +373,7 @@ f64 ncx2_cdf(f64 x, f64 k, f64 lambda) noexcept {
         if (pj == 0.0) {
             break;
         }
-        const f64 contrib = pj * specfun::gammainc(half_x, 0.5 * k + as<f64>(j - 1));
+        const f64 contrib = pj * stem::specfun::gammainc(half_x, 0.5 * k + as<f64>(j - 1));
         sum += contrib;
         if (j0 - j > 5 && contrib < 1e-16 * (sum + 1e-300)) {
             break;
@@ -436,7 +438,7 @@ f64 naka_pdf(f64 x, f64 mu, f64 omega) noexcept {
     if (x < 0.0 || is_inf(x)) {
         return 0.0;
     }
-    const f64 log_c = log(2.0) + mu * log(mu / omega) - specfun::gammaln(mu);
+    const f64 log_c = log(2.0) + mu * log(mu / omega) - stem::specfun::gammaln(mu);
     if (x == 0.0) {
         if (mu < 0.5) {
             return pinf();
@@ -456,7 +458,7 @@ f64 naka_cdf(f64 x, f64 mu, f64 omega) noexcept {
     if (is_inf(x)) {
         return 1.0;
     }
-    return specfun::gammainc((mu / omega) * x * x, mu);
+    return stem::specfun::gammainc((mu / omega) * x * x, mu);
 }
 
 f64 naka_inv(f64 p, f64 mu, f64 omega) noexcept {
@@ -469,7 +471,7 @@ f64 naka_inv(f64 p, f64 mu, f64 omega) noexcept {
     if (p == 1.0) {
         return pinf();
     }
-    const f64 q = specfun::gammaincinv(p, mu);
+    const f64 q = stem::specfun::gammaincinv(p, mu);
     return sqrt((omega / mu) * q);
 }
 
@@ -485,7 +487,7 @@ Moments naka_stat(f64 mu, f64 omega) noexcept {
         const f64 v = omega * (0.25 * inv_m - (1.0 / 32.0) * inv_m * inv_m);
         return {m, v};
     }
-    const f64 log_r = specfun::gammaln(mu + 0.5) - specfun::gammaln(mu);
+    const f64 log_r = stem::specfun::gammaln(mu + 0.5) - stem::specfun::gammaln(mu);
     const f64 r = exp(log_r);
     const f64 m = sqrt(omega / mu) * r;
     const f64 v = omega * max(0.0, 1.0 - exp(2.0 * log_r - log(mu)));
@@ -618,7 +620,7 @@ f64 nbin_pdf(f64 k, f64 r, f64 p) noexcept {
     if (p == 1.0) {
         return (k == 0.0) ? 1.0 : 0.0;
     }
-    const f64 lc = specfun::gammaln(k + r) - specfun::gammaln(k + 1.0) - specfun::gammaln(r);
+    const f64 lc = stem::specfun::gammaln(k + r) - stem::specfun::gammaln(k + 1.0) - stem::specfun::gammaln(r);
     return exp(lc + r * log(p) + k * log1p(-p));
 }
 
@@ -632,7 +634,7 @@ f64 nbin_cdf(f64 k, f64 r, f64 p) noexcept {
     if (p == 1.0 || is_inf(k)) {
         return 1.0;
     }
-    return specfun::betainc(p, r, floor(k) + 1.0);
+    return stem::specfun::betainc(p, r, floor(k) + 1.0);
 }
 
 f64 nbin_inv(f64 q, f64 r, f64 p) noexcept {
@@ -818,4 +820,4 @@ Moments hyge_stat(f64 m, f64 big_k, f64 n) noexcept {
     return {mean_v, var_v};
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

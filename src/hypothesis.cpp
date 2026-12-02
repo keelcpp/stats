@@ -1,16 +1,18 @@
-// keelcpp/stats/src/hypothesis.cpp
+// stemcpp/stats/src/hypothesis.cpp
 // Pure zero-STL parametric and non-parametric hypothesis tests.
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 #include "keel/random.h"
-#include "keel/specfun.h"
+#include "stem/specfun.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -169,7 +171,7 @@ f64 birnbaum_tingey(i32 n, f64 d) noexcept {
             continue;
         }
         const f64 log_c =
-            specfun::gammaln(dn + 1.0) - specfun::gammaln(dj + 1.0) - specfun::gammaln(dn - dj + 1.0);
+            stem::specfun::gammaln(dn + 1.0) - stem::specfun::gammaln(dj + 1.0) - stem::specfun::gammaln(dn - dj + 1.0);
         f64 logterm = log_c + (dj - 1.0) * log(b);
         if (n - j > 0) {
             logterm += (dn - dj) * log(a);
@@ -288,7 +290,7 @@ f64 log_binom(f64 n, f64 k) noexcept {
     if (k < 0.0 || k > n) {
         return -Limits<f64>::infinity();
     }
-    return specfun::gammaln(n + 1.0) - specfun::gammaln(k + 1.0) - specfun::gammaln(n - k + 1.0);
+    return stem::specfun::gammaln(n + 1.0) - stem::specfun::gammaln(k + 1.0) - stem::specfun::gammaln(n - k + 1.0);
 }
 
 f64 exact_runs_pmf(i32 r, i32 n1, i32 n0) noexcept {
@@ -1662,7 +1664,7 @@ Result<LillieTestResult> lillietest(ArrayRef<f64> x, f64 alpha, Allocator* alloc
     const f64 dn = as<f64>(n);
     for (usize i = 0; i < n; ++i) {
         const f64 z = (xs[i] - mean_v) / sd;
-        const f64 f_val = 0.5 * (1.0 + specfun::erf(z * kInvSqrt2));
+        const f64 f_val = 0.5 * (1.0 + stem::specfun::erf(z * kInvSqrt2));
         const f64 f_lo = as<f64>(i) / dn;
         const f64 f_hi = as<f64>(i + 1) / dn;
         d_stat = max(d_stat, max(abs(f_val - f_lo), abs(f_val - f_hi)));
@@ -1720,4 +1722,4 @@ Result<LillieTestResult> lillietest(ArrayRef<f64> x, f64 alpha, Allocator* alloc
     return LillieTestResult{(d_stat > d_crit) ? 1 : 0, p_val, d_stat, d_crit};
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

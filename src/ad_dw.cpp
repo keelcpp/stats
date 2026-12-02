@@ -1,11 +1,13 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/linalg.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -346,4 +348,4 @@ Result<DwTestResult> dwtest(MatRef<f64> x, ArrayRef<f64> r, bool exact, Allocato
     return out;
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

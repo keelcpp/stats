@@ -1,17 +1,19 @@
-// keelcpp/stats/src/stats_extra.cpp
+// stemcpp/stats/src/stats_extra.cpp
 // Pure zero-STL implementations of:
 //   tiedrank, correlation exact/asymptotic p-values (Pearson, Kendall, Spearman AS89),
 //   Grubbs & GESD outlier detection, 1-D Gaussian / Savitzky-Golay / LOWESS / Hampel
 //   smoothers, Halton QMC point nets, and Lloyd k-means iteration.
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -973,4 +975,4 @@ Result<f64> kmeans_lloyd(MatRef<f64> x, i32 max_iter, MutMatRef<f64> centroids,
     return out_total;
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

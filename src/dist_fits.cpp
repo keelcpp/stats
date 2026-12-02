@@ -1,17 +1,19 @@
-// keelcpp/stats/src/dist_fits.cpp
+// stemcpp/stats/src/dist_fits.cpp
 // Pure zero-STL MLE / PWM fitters and Wald confidence intervals for
 // Gamma, Weibull, Beta, Negative Binomial, Type-I Extreme Value,
 // Generalized Pareto, and Generalized Extreme Value distributions.
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
-#include "keel/specfun.h"
+#include "stem/specfun.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -22,7 +24,7 @@ f64 digamma_local(f64 x) noexcept {
     if (!(x > 0.0) || !is_finite(x)) {
         return Limits<f64>::quiet_nan();
     }
-    return specfun::psi(x);
+    return stem::specfun::psi(x);
 }
 
 f64 trigamma_local(f64 x) noexcept {
@@ -128,7 +130,7 @@ f64 nll_gam_simple(f64 a, f64 b, ArrayRef<f64> xv) noexcept {
         sx += xv[i];
         slx += log(xv[i]);
     }
-    return dn * specfun::gammaln(a) + dn * a * log(b) - (a - 1.0) * slx + sx / b;
+    return dn * stem::specfun::gammaln(a) + dn * a * log(b) - (a - 1.0) * slx + sx / b;
 }
 
 f64 nll_gam_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64> freq) noexcept {
@@ -147,14 +149,14 @@ f64 nll_gam_full(f64 a, f64 b, ArrayRef<f64> xv, ArrayRef<u8> cens, ArrayRef<f64
         lxw += f * u * log(xv[i]);
         sxw += f * u * xv[i];
         if (c > 0.5 && f > 0.0) {
-            const f64 q = specfun::gammainc_upper(xv[i] / b, a);
+            const f64 q = stem::specfun::gammainc_upper(xv[i] / b, a);
             if (!(q > 0.0)) {
                 return Limits<f64>::infinity();
             }
             s_cens -= f * log(q);
         }
     }
-    return nuw * (specfun::gammaln(a) + a * log(b)) - (a - 1.0) * lxw + sxw / b + s_cens;
+    return nuw * (stem::specfun::gammaln(a) + a * log(b)) - (a - 1.0) * lxw + sxw / b + s_cens;
 }
 
 f64 nll_wbl_simple(f64 a, f64 b, ArrayRef<f64> xv) noexcept {
@@ -1089,7 +1091,7 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
     if (abs(k_init) < 1e-6) {
         sigma_init = (2.0 * b1 - b0) / log(2.0);
     } else {
-        const f64 gam_1pk = specfun::gamma(1.0 + k_init);
+        const f64 gam_1pk = stem::specfun::gamma(1.0 + k_init);
         const f64 one_m_2nk = 1.0 - pow(2.0, -k_init);
         sigma_init = k_init * (2.0 * b1 - b0) / (gam_1pk * one_m_2nk);
     }
@@ -1100,7 +1102,7 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
     if (abs(k_init) < 1e-6) {
         mu_init = b0 - sigma_init * kEulerGamma;
     } else {
-        mu_init = b0 - sigma_init * (1.0 - specfun::gamma(1.0 + k_init)) / k_init;
+        mu_init = b0 - sigma_init * (1.0 - stem::specfun::gamma(1.0 + k_init)) / k_init;
     }
 
     auto feasible = [&](f64 kv, f64 sv, f64 mv) noexcept -> bool {
@@ -1252,4 +1254,4 @@ Result<Fit3Result> gevfit(ArrayRef<f64> x, f64 alpha, bool compute_ci, Allocator
     return out;
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

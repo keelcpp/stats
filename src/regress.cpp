@@ -1,9 +1,11 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/arena.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -764,4 +766,4 @@ Error glmval(ArrayRef<f64> beta, MatRef<f64> x, GlmLink link, MutArrayRef<f64> o
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

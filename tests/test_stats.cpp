@@ -1,7 +1,7 @@
 #include <keel/format.h>
 #include <keel/math.h>
-#include <keel/stats.h>
 #include <keel/string.h>
+#include <stem/stats.h>
 
 namespace {
 
@@ -36,71 +36,71 @@ void print_val(const char* key, keel::f64 v) {
 
 void test_continuous_distributions() {
     // Normal
-    check_near(keel::stats::norm_cdf(0.0), 0.5, 1e-15, "norm_cdf(0)");
-    check_near(keel::stats::norm_inv(keel::stats::norm_cdf(1.96, 2.0, 3.0), 2.0, 3.0), 1.96, 1e-12,
+    check_near(stem::stats::norm_cdf(0.0), 0.5, 1e-15, "norm_cdf(0)");
+    check_near(stem::stats::norm_inv(stem::stats::norm_cdf(1.96, 2.0, 3.0), 2.0, 3.0), 1.96, 1e-12,
                "norm roundtrip");
-    auto ns = keel::stats::norm_stat(2.0, 3.0);
+    auto ns = stem::stats::norm_stat(2.0, 3.0);
     check_near(ns.mean, 2.0, 1e-15, "norm mean");
     check_near(ns.var, 9.0, 1e-15, "norm var");
 
     // Student's t
-    check_near(keel::stats::t_cdf(0.0, 5.0), 0.5, 1e-15, "t_cdf(0)");
-    check_near(keel::stats::t_inv(keel::stats::t_cdf(1.5, 7.0), 7.0), 1.5, 1e-10, "t roundtrip");
-    check_near(keel::stats::t_inv(0.975, keel::Limits<keel::f64>::infinity()), 1.959963984540054,
+    check_near(stem::stats::t_cdf(0.0, 5.0), 0.5, 1e-15, "t_cdf(0)");
+    check_near(stem::stats::t_inv(stem::stats::t_cdf(1.5, 7.0), 7.0), 1.5, 1e-10, "t roundtrip");
+    check_near(stem::stats::t_inv(0.975, keel::Limits<keel::f64>::infinity()), 1.959963984540054,
                1e-12, "t_inv inf");
 
     // Chi2, F, Gamma, Beta
-    check_near(keel::stats::chi2_inv(keel::stats::chi2_cdf(6.5, 4.0), 4.0), 6.5, 1e-10,
+    check_near(stem::stats::chi2_inv(stem::stats::chi2_cdf(6.5, 4.0), 4.0), 6.5, 1e-10,
                "chi2 roundtrip");
-    check_near(keel::stats::f_inv(keel::stats::f_cdf(2.5, 5.0, 10.0), 5.0, 10.0), 2.5, 1e-10,
+    check_near(stem::stats::f_inv(stem::stats::f_cdf(2.5, 5.0, 10.0), 5.0, 10.0), 2.5, 1e-10,
                "f roundtrip");
-    check_near(keel::stats::gam_inv(keel::stats::gam_cdf(3.2, 2.5, 1.5), 2.5, 1.5), 3.2, 1e-10,
+    check_near(stem::stats::gam_inv(stem::stats::gam_cdf(3.2, 2.5, 1.5), 2.5, 1.5), 3.2, 1e-10,
                "gam roundtrip");
-    check_near(keel::stats::beta_inv(keel::stats::beta_cdf(0.4, 2.0, 5.0), 2.0, 5.0), 0.4, 1e-10,
+    check_near(stem::stats::beta_inv(stem::stats::beta_cdf(0.4, 2.0, 5.0), 2.0, 5.0), 0.4, 1e-10,
                "beta roundtrip");
 
     // Exp, Weibull, Lognormal, Uniform, Rayleigh, GEV
-    check_near(keel::stats::exp_inv(keel::stats::exp_cdf(2.0, 3.0), 3.0), 2.0, 1e-13,
+    check_near(stem::stats::exp_inv(stem::stats::exp_cdf(2.0, 3.0), 3.0), 2.0, 1e-13,
                "exp roundtrip");
-    check_near(keel::stats::wbl_inv(keel::stats::wbl_cdf(1.5, 2.0, 3.0), 2.0, 3.0), 1.5, 1e-13,
+    check_near(stem::stats::wbl_inv(stem::stats::wbl_cdf(1.5, 2.0, 3.0), 2.0, 3.0), 1.5, 1e-13,
                "wbl roundtrip");
-    check_near(keel::stats::logn_inv(keel::stats::logn_cdf(2.5, 0.5, 0.8), 0.5, 0.8), 2.5, 1e-12,
+    check_near(stem::stats::logn_inv(stem::stats::logn_cdf(2.5, 0.5, 0.8), 0.5, 0.8), 2.5, 1e-12,
                "logn roundtrip");
-    check_near(keel::stats::unif_inv(keel::stats::unif_cdf(3.5, 1.0, 5.0), 1.0, 5.0), 3.5, 1e-14,
+    check_near(stem::stats::unif_inv(stem::stats::unif_cdf(3.5, 1.0, 5.0), 1.0, 5.0), 3.5, 1e-14,
                "unif roundtrip");
-    check_near(keel::stats::rayl_inv(keel::stats::rayl_cdf(2.0, 1.5), 1.5), 2.0, 1e-13,
+    check_near(stem::stats::rayl_inv(stem::stats::rayl_cdf(2.0, 1.5), 1.5), 2.0, 1e-13,
                "rayl roundtrip");
-    check_near(keel::stats::gev_inv(keel::stats::gev_cdf(1.2, 0.2, 1.5, 0.5), 0.2, 1.5, 0.5), 1.2,
+    check_near(stem::stats::gev_inv(stem::stats::gev_cdf(1.2, 0.2, 1.5, 0.5), 0.2, 1.5, 0.5), 1.2,
                1e-12, "gev roundtrip");
 }
 
 void test_discrete_and_descriptive() {
     // Poisson
-    const keel::f64 pc = keel::stats::poiss_cdf(3.0, 4.0);
-    check_near(keel::stats::poiss_inv(pc, 4.0), 3.0, 1e-14, "poiss roundtrip");
+    const keel::f64 pc = stem::stats::poiss_cdf(3.0, 4.0);
+    check_near(stem::stats::poiss_inv(pc, 4.0), 3.0, 1e-14, "poiss roundtrip");
 
     // Binomial
-    const keel::f64 bc = keel::stats::bino_cdf(4.0, 10.0, 0.4);
-    check_near(keel::stats::bino_inv(bc, 10.0, 0.4), 4.0, 1e-14, "bino roundtrip");
-    check_near(keel::stats::bino_pdf(0.0, 5.0, 0.0), 1.0, 1e-15, "bino_pdf p=0");
+    const keel::f64 bc = stem::stats::bino_cdf(4.0, 10.0, 0.4);
+    check_near(stem::stats::bino_inv(bc, 10.0, 0.4), 4.0, 1e-14, "bino roundtrip");
+    check_near(stem::stats::bino_pdf(0.0, 5.0, 0.0), 1.0, 1e-15, "bino_pdf p=0");
 
     // Descriptive
     const keel::f64 xs[5] = {2.0, 4.0, 4.0, 4.0, 6.0};
-    check_near(keel::stats::mean(xs), 4.0, 1e-15, "mean");
-    check_near(keel::stats::var(xs, true), 1.6, 1e-15, "pop var");
-    check_near(keel::stats::var(xs, false), 2.0, 1e-15, "sample var");
-    check_near(keel::stats::median(xs).value(), 4.0, 1e-15, "median");
-    check_near(keel::stats::corrcoef(xs, xs).value(), 1.0, 1e-14, "corrcoef self");
-    check(keel::is_nan(keel::stats::mean({})), "empty mean is NaN");
+    check_near(stem::stats::mean(xs), 4.0, 1e-15, "mean");
+    check_near(stem::stats::var(xs, true), 1.6, 1e-15, "pop var");
+    check_near(stem::stats::var(xs, false), 2.0, 1e-15, "sample var");
+    check_near(stem::stats::median(xs).value(), 4.0, 1e-15, "median");
+    check_near(stem::stats::corrcoef(xs, xs).value(), 1.0, 1e-14, "corrcoef self");
+    check(keel::is_nan(stem::stats::mean({})), "empty mean is NaN");
 
     keel::f64 zs[5]{};
-    check(keel::stats::zscore(xs, zs).is_ok(), "zscore ok");
+    check(stem::stats::zscore(xs, zs).is_ok(), "zscore ok");
     check_near(zs[1], 0.0, 1e-15, "zscore center");
 }
 
 void test_distance_and_linkage() {
     using namespace keel;
-    namespace st = keel::stats;
+    namespace st = stem::stats;
 
     // 4 points in 2D (col-major 4x2): (0,0), (0,1), (10,0), (10,1)
     const f64 x[8] = {0.0, 0.0, 10.0, 10.0, 0.0, 1.0, 0.0, 1.0};
@@ -144,7 +144,7 @@ void test_distance_and_linkage() {
 
 void test_lasso_and_anova() {
     using namespace keel;
-    namespace st = keel::stats;
+    namespace st = stem::stats;
 
     // LASSO recovers y = 2 + 3*x1 + 0*x2 with small lambda
     const f64 x[10] = {1.0, 2.0, 3.0, 4.0, 5.0, 2.0, 1.0, 4.0, 3.0, 5.0};
@@ -183,7 +183,7 @@ void test_lasso_and_anova() {
 
 void test_regress_pca_lda_cluster_tests() {
     using namespace keel;
-    namespace st = keel::stats;
+    namespace st = stem::stats;
 
     // 1. regress / lscov / ridge / glmfit / glmval
     const f64 x_ols[10] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 4.0, 5.0};
@@ -296,7 +296,7 @@ void test_regress_pca_lda_cluster_tests() {
 }
 
 void test_copulas_and_mvdist() {
-    namespace st = keel::stats;
+    namespace st = stem::stats;
     using namespace keel;
     // 1. Copulas
     const f64 u[4] = {0.25, 0.75, 0.5, 0.5}; // 2 x 2 col-major: rows (0.25, 0.5), (0.75, 0.5)
@@ -356,7 +356,7 @@ void test_copulas_and_mvdist() {
 }
 
 void test_hypothesis_and_fits() {
-    namespace st = keel::stats;
+    namespace st = stem::stats;
     using keel::f64;
 
     const f64 x[8] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
@@ -496,7 +496,7 @@ void test_hypothesis_and_fits() {
 }
 
 void test_extra_distributions_and_fits() {
-    namespace st = keel::stats;
+    namespace st = stem::stats;
     using namespace keel;
     // 1. Extra continuous & discrete distributions
     check_near(st::gp_cdf(st::gp_inv(0.7, 0.25, 2.0, 1.0), 0.25, 2.0, 1.0), 0.7, 1e-12,
@@ -581,7 +581,7 @@ void test_extra_distributions_and_fits() {
 }
 
 void test_mvdist_robust_canon_multcompare() {
-    namespace st = keel::stats;
+    namespace st = stem::stats;
     using namespace keel;
     // 1. cholcov & corrcov
     const f64 cov[4] = {4.0, 1.2, 1.2, 9.0};
@@ -674,7 +674,7 @@ void test_mvdist_robust_canon_multcompare() {
 }
 
 void test_ranks_outliers_smoothing_qmc_kmeans() {
-    namespace st = keel::stats;
+    namespace st = stem::stats;
     using namespace keel;
     // 1. tiedrank
     const f64 tr_in[6] = {10, 20, 30, 20, 10, 40};
@@ -753,7 +753,7 @@ void test_ranks_outliers_smoothing_qmc_kmeans() {
 }
 
 void test_hardening_regressions() {
-    namespace st = keel::stats;
+    namespace st = stem::stats;
     using namespace keel;
     const f64 inf = Limits<f64>::infinity();
     const f64 nan = Limits<f64>::quiet_nan();
@@ -987,7 +987,7 @@ void test_hardening_regressions() {
 }
 
 void dump_reference() {
-    namespace st = keel::stats;
+    namespace st = stem::stats;
     using namespace keel;
 
     // 1. Continuous distributions
@@ -1487,7 +1487,7 @@ int main(int argc, char** argv) {
     test_ranks_outliers_smoothing_qmc_kmeans();
     test_hardening_regressions();
     if (g_failures == 0) {
-        keel::println("ALL keel::stats TESTS PASSED");
+        keel::println("ALL stem::stats TESTS PASSED");
         return 0;
     }
     keel::eprintln("%d FAILURE(S)", g_failures);

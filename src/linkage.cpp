@@ -1,10 +1,12 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -433,4 +435,4 @@ Result<f64> cophenet(MatRef<f64> z, ArrayRef<f64> pdist_condensed, MutArrayRef<f
     return corr;
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

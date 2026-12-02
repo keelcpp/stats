@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `keelcpp/stats` are documented in this file.
+All notable changes to `stemcpp/stats` are documented in this file.
 
 ## [1.1.0] - 2026-11-30
 

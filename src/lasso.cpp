@@ -1,11 +1,13 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -313,4 +315,4 @@ Error lassoglm(MatRef<f64> x, ArrayRef<f64> y, GlmFamily family, ArrayRef<f64> l
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

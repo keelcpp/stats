@@ -1,11 +1,13 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -726,4 +728,4 @@ Error mahal_qr(MatRef<f64> x_ref, MatRef<f64> y_query, MutArrayRef<f64> out_d2, 
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

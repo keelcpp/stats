@@ -1,17 +1,19 @@
-// keelcpp/stats/src/mvdist.cpp
+// stemcpp/stats/src/mvdist.cpp
 // Pure zero-STL closed-form multivariate densities & CDFs: mvnpdf, mvtpdf, mnpdf,
 // cholcov, corrcov, genz_sov_mvncdf, mvtcdf_mc.
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/linalg.h"
 #include "keel/math.h"
 #include "keel/random.h"
-#include "keel/specfun.h"
+#include "stem/specfun.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -232,7 +234,7 @@ Error mvtpdf_full(MatRef<f64> x, MatRef<f64> corr, ArrayRef<f64> df_per_row, Mut
             out[r] = exp(mvn_base - log_half_det - 0.5 * quad[r]);
             continue;
         }
-        const f64 logpdf = specfun::gammaln(0.5 * (nu + dd)) - specfun::gammaln(0.5 * nu) -
+        const f64 logpdf = stem::specfun::gammaln(0.5 * (nu + dd)) - stem::specfun::gammaln(0.5 * nu) -
                            0.5 * dd * log(nu * kPi) - log_half_det -
                            0.5 * (nu + dd) * log1p(quad[r] / nu);
         out[r] = exp(logpdf);
@@ -292,10 +294,10 @@ Error mnpdf_rows(MatRef<f64> x, MatRef<f64> p, MutArrayRef<f64> out) noexcept {
             out[r] = 0.0;
             continue;
         }
-        f64 lp = specfun::gammaln(n_tot + 1.0);
+        f64 lp = stem::specfun::gammaln(n_tot + 1.0);
         for (usize j = 0; j < k; ++j) {
             const f64 xv = x(r, j);
-            lp -= specfun::gammaln(xv + 1.0);
+            lp -= stem::specfun::gammaln(xv + 1.0);
             if (xv > 0.0) {
                 lp += xv * log(p(pr, j));
             }
@@ -650,4 +652,4 @@ Result<f64> mvtcdf_mc(MatRef<f64> l, f64 df, ArrayRef<f64> xl, ArrayRef<f64> xu,
     return as<f64>(hits) / as<f64>(n_samples);
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

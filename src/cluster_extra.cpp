@@ -1,10 +1,12 @@
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/math.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -448,4 +450,4 @@ Error silhouette(MatRef<f64> x, ArrayRef<i32> labels, DistanceMetric metric, f64
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

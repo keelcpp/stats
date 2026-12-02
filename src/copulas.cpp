@@ -1,14 +1,16 @@
-// keelcpp/stats/src/copulas.cpp
+// stemcpp/stats/src/copulas.cpp
 // Pure zero-STL copula PDF and CDF implementations (Gaussian, Student-t, Clayton, Frank, Gumbel).
 
-#include "keel/stats.h"
+#include "stem/stats.h"
 
 #include "keel/arena.h"
 #include "keel/array.h"
 #include "keel/math.h"
-#include "keel/specfun.h"
+#include "stem/specfun.h"
 
-namespace keel::stats {
+using namespace keel;
+
+namespace stem::stats {
 
 namespace {
 
@@ -72,7 +74,7 @@ inline f64 std_phi(f64 x) noexcept {
     if (is_inf(x)) {
         return (x > 0.0) ? 1.0 : 0.0;
     }
-    return 0.5 * specfun::erfc(-x * kInvSqrt2);
+    return 0.5 * stem::specfun::erfc(-x * kInvSqrt2);
 }
 
 } // namespace
@@ -272,10 +274,10 @@ Error copula_pdf_t(MatRef<f64> u, MatRef<f64> r, f64 nu, MutArrayRef<f64> out, A
     }
 
     const f64 dd = as<f64>(d);
-    const f64 log_norm_mv = specfun::gammaln(0.5 * (nu + dd)) - specfun::gammaln(0.5 * nu) -
+    const f64 log_norm_mv = stem::specfun::gammaln(0.5 * (nu + dd)) - stem::specfun::gammaln(0.5 * nu) -
                             0.5 * dd * log(nu * kPi) - log_half_det;
     const f64 log_norm_uni =
-        specfun::gammaln(0.5 * (nu + 1.0)) - specfun::gammaln(0.5 * nu) - 0.5 * log(nu * kPi);
+        stem::specfun::gammaln(0.5 * (nu + 1.0)) - stem::specfun::gammaln(0.5 * nu) - 0.5 * log(nu * kPi);
 
     Array<f64> z(d, 0.0, scratch.allocator());
     Array<f64> y(d, 0.0, scratch.allocator());
@@ -568,4 +570,4 @@ Error copula_cdf_gumbel(MatRef<f64> u_mat, f64 alpha, MutArrayRef<f64> out) noex
     return Error::ok();
 }
 
-} // namespace keel::stats
+} // namespace stem::stats

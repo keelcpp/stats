@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(keel_stats VERSION 1.1.0 LANGUAGES CXX)
+project(stem_stats VERSION 1.1.0 LANGUAGES CXX)
 
-option(KEEL_STATS_NO_EXCEPTIONS_RTTI "Compile keel_stats without C++ exceptions and RTTI" OFF)
-option(KEEL_STATS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_stats" ${PROJECT_IS_TOP_LEVEL})
-option(KEEL_STATS_BUILD_TESTS "Build keel_stats unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_STATS_NO_EXCEPTIONS_RTTI "Compile stem_stats without C++ exceptions and RTTI" OFF)
+option(STEM_STATS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in stem_stats" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_STATS_BUILD_TESTS "Build stem_stats unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
 
 if(NOT TARGET keel::keel)
     find_package(keel QUIET CONFIG)
@@ -12,39 +12,41 @@ if(NOT TARGET keel::keel)
     include(FetchContent)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
         set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../keel" CACHE PATH "Local keel checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel" CACHE PATH "Local keel checkout")
     endif()
-    if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
+    if(STEM_STATS_NO_EXCEPTIONS_RTTI)
         set(KEEL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        66383c8534eedeca2f82d1bf4d12b3b0bbcc12b1
+        GIT_TAG        4d7151744f7963edfaf5bb50a701efac344f769e
     )
     FetchContent_MakeAvailable(keel)
 endif()
 
-if(NOT TARGET keel::specfun)
-    find_package(keel_specfun QUIET CONFIG)
-    if(TARGET keel::keel_specfun AND NOT TARGET keel::specfun)
-        add_library(keel::specfun ALIAS keel::keel_specfun)
+if(NOT TARGET stem::specfun)
+    find_package(stem_specfun QUIET CONFIG)
+    if(TARGET stem::stem_specfun AND NOT TARGET stem::specfun)
+        add_library(stem::specfun ALIAS stem::stem_specfun)
     endif()
 endif()
-if(NOT TARGET keel::specfun)
+if(NOT TARGET stem::specfun)
     include(FetchContent)
-    set(KEEL_SPECFUN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
-        set(KEEL_SPECFUN_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
+    set(STEM_SPECFUN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    if(STEM_STATS_NO_EXCEPTIONS_RTTI)
+        set(STEM_SPECFUN_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../specfun/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_SPECFUN)
-        set(FETCHCONTENT_SOURCE_DIR_KEEL_SPECFUN "${CMAKE_CURRENT_SOURCE_DIR}/../specfun" CACHE PATH "Local keel_specfun checkout")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../specfun/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_STEM_SPECFUN)
+        set(FETCHCONTENT_SOURCE_DIR_STEM_SPECFUN "${CMAKE_CURRENT_SOURCE_DIR}/../specfun" CACHE PATH "Local stem_specfun checkout")
     endif()
     FetchContent_Declare(
-        keel_specfun
-        GIT_REPOSITORY https://github.com/keelcpp/specfun.git
-        GIT_TAG        5b2c226547f7f88716df1ff5f4385a3efb67fbe1
+        stem_specfun
+        GIT_REPOSITORY https://github.com/stemcpp/specfun.git
+        GIT_TAG        f22a6db3f5f83a314e0b9c1f08f46e2207a024a5
     )
-    FetchContent_MakeAvailable(keel_specfun)
+    FetchContent_MakeAvailable(stem_specfun)
 endif()
 
 if(NOT TARGET keel::linalg)
@@ -56,11 +58,13 @@ endif()
 if(NOT TARGET keel::linalg)
     include(FetchContent)
     set(KEEL_LINALG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
+    if(STEM_STATS_NO_EXCEPTIONS_RTTI)
         set(KEEL_LINALG_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../linalg/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_LINALG)
         set(FETCHCONTENT_SOURCE_DIR_KEEL_LINALG "${CMAKE_CURRENT_SOURCE_DIR}/../linalg" CACHE PATH "Local keel_linalg checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/linalg/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_LINALG)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL_LINALG "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/linalg" CACHE PATH "Local keel_linalg checkout")
     endif()
     FetchContent_Declare(
         keel_linalg
@@ -79,11 +83,13 @@ endif()
 if(NOT TARGET keel::random)
     include(FetchContent)
     set(KEEL_RANDOM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
+    if(STEM_STATS_NO_EXCEPTIONS_RTTI)
         set(KEEL_RANDOM_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../random/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_RANDOM)
         set(FETCHCONTENT_SOURCE_DIR_KEEL_RANDOM "${CMAKE_CURRENT_SOURCE_DIR}/../random" CACHE PATH "Local keel_random checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/random/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL_RANDOM)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL_RANDOM "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/random" CACHE PATH "Local keel_random checkout")
     endif()
     FetchContent_Declare(
         keel_random
@@ -93,7 +99,7 @@ if(NOT TARGET keel::random)
     FetchContent_MakeAvailable(keel_random)
 endif()
 
-add_library(keel_stats STATIC
+add_library(stem_stats STATIC
     src/distributions.cpp
     src/distributions_extra.cpp
     src/descriptive.cpp
@@ -113,89 +119,90 @@ add_library(keel_stats STATIC
     src/robust_canon.cpp
     src/stats_extra.cpp
 )
-add_library(keel::stats ALIAS keel_stats)
+add_library(stem::stats ALIAS stem_stats)
 
-target_link_libraries(keel_stats
+target_link_libraries(stem_stats
     PUBLIC keel::keel
-    PRIVATE keel::specfun keel::linalg keel::random
+    PRIVATE stem::specfun keel::linalg keel::random
 )
 
-target_compile_features(keel_stats PUBLIC cxx_std_20)
-set_target_properties(keel_stats PROPERTIES
+target_compile_features(stem_stats PUBLIC cxx_std_20)
+set_target_properties(stem_stats PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
 )
 
-target_include_directories(keel_stats PUBLIC
+target_include_directories(stem_stats PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
 
 if(MSVC)
-    if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
+    if(STEM_STATS_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-        target_compile_options(keel_stats PUBLIC /EHs-c- /GR-)
-        target_compile_definitions(keel_stats PUBLIC _HAS_EXCEPTIONS=0)
+        target_compile_options(stem_stats PUBLIC /EHs-c- /GR-)
+        target_compile_definitions(stem_stats PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    if(KEEL_STATS_NO_EXCEPTIONS_RTTI)
-        target_compile_options(keel_stats PUBLIC -fno-exceptions -fno-rtti)
+    if(STEM_STATS_NO_EXCEPTIONS_RTTI)
+        target_compile_options(stem_stats PUBLIC -fno-exceptions -fno-rtti)
     endif()
 endif()
 
-if(KEEL_STATS_BUILD_TESTS)
+if(STEM_STATS_BUILD_TESTS)
     enable_testing()
 endif()
 
-keel_enforce_guidelines(keel_stats
+keel_enforce_guidelines(stem_stats
     SCOPE ALL
     BAN_STL ON
     BAN_RAW_INTS ALL
     BAN_RAW_FLOATS ALL
     BAN_ARITHMETIC_STATIC_CAST ALL
     ALLOW_STDEXCEPT OFF
+    ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
     HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
     SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    STANDALONE_HEADERS ${KEEL_STATS_BUILD_TESTS}
+    STANDALONE_HEADERS ${STEM_STATS_BUILD_TESTS}
     TEST_NAME test_guidelines_headers
     WARNINGS ON
-    WARNINGS_AS_ERRORS ${KEEL_STATS_WARNINGS_AS_ERRORS}
+    WARNINGS_AS_ERRORS ${STEM_STATS_WARNINGS_AS_ERRORS}
 )
 
 include(CMakePackageConfigHelpers)
-install(TARGETS keel_stats EXPORT keel_statsTargets
+install(TARGETS stem_stats EXPORT stem_statsTargets
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin
 )
-install(DIRECTORY include/keel DESTINATION include)
-install(EXPORT keel_statsTargets
-    FILE keel_statsTargets.cmake
-    NAMESPACE keel::
-    DESTINATION lib/cmake/keel_stats
+install(DIRECTORY include/stem DESTINATION include)
+install(EXPORT stem_statsTargets
+    FILE stem_statsTargets.cmake
+    NAMESPACE stem::
+    DESTINATION lib/cmake/stem_stats
 )
 configure_package_config_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/keel_statsConfig.cmake.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_statsConfig.cmake"
-    INSTALL_DESTINATION lib/cmake/keel_stats
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stem_statsConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_statsConfig.cmake"
+    INSTALL_DESTINATION lib/cmake/stem_stats
 )
 write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_statsConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_statsConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion
 )
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_statsConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_statsConfigVersion.cmake"
-    DESTINATION lib/cmake/keel_stats
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_statsConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_statsConfigVersion.cmake"
+    DESTINATION lib/cmake/stem_stats
 )
 
-if(KEEL_STATS_BUILD_TESTS)
+if(STEM_STATS_BUILD_TESTS)
     add_executable(test_stats tests/test_stats.cpp)
-    target_link_libraries(test_stats PRIVATE keel::stats)
+    target_link_libraries(test_stats PRIVATE stem::stats)
     keel_enforce_guidelines(test_stats
         SCOPE ALL
         BAN_STL ON
@@ -203,8 +210,9 @@ if(KEEL_STATS_BUILD_TESTS)
         BAN_RAW_FLOATS ALL
         BAN_ARITHMETIC_STATIC_CAST ALL
         ALLOW_STDEXCEPT OFF
+        ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
         WARNINGS ON
-        WARNINGS_AS_ERRORS ${KEEL_STATS_WARNINGS_AS_ERRORS}
+        WARNINGS_AS_ERRORS ${STEM_STATS_WARNINGS_AS_ERRORS}
     )
     add_test(NAME test_stats COMMAND test_stats)
 
